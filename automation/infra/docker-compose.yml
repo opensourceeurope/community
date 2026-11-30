@@ -6,7 +6,7 @@ services:
     # `16-alpine` stayed at whatever was pulled on install day. Dependabot
     # proposes each new minor as a pull request. A major (17) is a dump and
     # restore, not a tag bump, and Dependabot is told to leave it alone.
-    image: postgres:16.15-alpine
+    image: postgres:16.16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: n8n
