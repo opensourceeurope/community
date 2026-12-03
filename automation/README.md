@@ -571,14 +571,17 @@ line, the rest of the file is the body.
 
 Subject and body support `{{ placeholder }}` interpolation. The available
 placeholders are `collective_name`, `collective_url`, `org_name`, `form_url`,
-`ai_applicant_message`, `one_admin_note`, and `legal_name_note`.
+`ai_applicant_message`, `one_admin_note`, `legal_name_note`, and `admin_list`.
 `ai_applicant_message` arrives already quoted, each line prefixed with `> `, so
 an applicant can see where OSE's words stop and the automated read begins.
 `one_admin_note` and `legal_name_note` are the placeholders that may be empty,
 and an empty one's line goes with it. The invitations fill `one_admin_note`
 when the Collective has a single admin, saying a second admin is needed before
 an admin invoices paid work. They fill `legal_name_note` with a request that
-names the admins who have no legal name on Open Collective. See "Filling the
+names the admins who have no legal name on Open Collective.
+`legal-name-reminder.md`, which apply 3 sends after the form while an admin
+still lacks a legal name, fills `admin_list` with those admins' public names,
+one per line. See "Filling the
 email and prompt templates" in [`docs/data-tables.md`](docs/data-tables.md) for
 where each value comes from.
 
