@@ -332,10 +332,13 @@ The following rules are specific to OSE and add to that skill:
   decision, so its branch ends at the data table and Slack thread with no email
   node, and a misread host costs only a row edit. Keep any future outcome
   of this kind on a branch that cannot reach a send.
-- Asking for a legal name says where to add it. Any form, email, or message
-  telling someone a legal name is needed asks firmly, never as a condition,
-  and ends with where it goes on Open Collective: Dashboard, Settings, Info,
-  the Legal name field.
+- Approval waits for every admin's legal name. apply 3 checks the admins on
+  Open Collective after the form, reminds the applicant, and ends with a final
+  call in the thread. apply 6 refuses Approve until the check passes, unless
+  the final call was made or the application was escalated, and then says the
+  approval was an override. The invitation never waits for a legal name. Any
+  form, email, or message asking for one asks firmly and says where it goes on
+  Open Collective: Dashboard, Settings, Info, the Legal name field.
 - Timers are derived from timestamps by the scheduled runs, never from Wait
   nodes.
 - Config comes from the env vars in `automation/.env.example`. Credentials

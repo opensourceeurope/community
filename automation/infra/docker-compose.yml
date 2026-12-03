@@ -94,6 +94,12 @@ services:
       STALE_CLAIM_MINUTES: ${STALE_CLAIM_MINUTES}
       # Defaulted here so a box whose .env predates it keeps deploying.
       INVITE_AFTER_MINUTES: ${INVITE_AFTER_MINUTES:-5}
+      # The legal name check and its reminders in apply 3. Defaulted here so a
+      # box whose .env predates them keeps deploying.
+      LEGAL_NAME_CHECK_MINUTES: ${LEGAL_NAME_CHECK_MINUTES:-30}
+      LEGAL_NAME_FIRST_REMINDER_MINUTES: ${LEGAL_NAME_FIRST_REMINDER_MINUTES:-4320}
+      LEGAL_NAME_REMINDER_EVERY_MINUTES: ${LEGAL_NAME_REMINDER_EVERY_MINUTES:-10080}
+      LEGAL_NAME_REMINDERS: ${LEGAL_NAME_REMINDERS:-3}
       DIGEST_CRON: "${DIGEST_CRON:-0 9 * * 3,5}"
       DIGEST_STALE_DAYS: ${DIGEST_STALE_DAYS:-7}
       AI_API_KEY: ${AI_API_KEY}
