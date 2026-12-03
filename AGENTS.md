@@ -318,10 +318,12 @@ The following rules are specific to OSE and add to that skill:
   `No collective found with slug <slug>` for the row's own slug, which closes
   that deleted Collective as `resigned`. An error about one row must never stop
   the others, so such an exception is matched exactly and covers that row alone.
-  The one read exempt from throwing is apply 3's admin legal name check, which
-  only decides whether the invitation asks for legal names: it reports an error
-  in the Slack thread and sends the invitation without that request, so asking
-  never holds an invitation back.
+  Two reads are exempt from throwing, both apply 3's admin legal name checks.
+  The one before the invitation only decides whether the invitation asks for
+  legal names: it reports an error in the Slack thread and sends the
+  invitation without that request, so asking never holds an invitation back.
+  The one after the form records `failed`, says so in the thread, and keeps
+  Approve blocked, so an error fails safe.
 - An outcome the applicant did not ask for tells them nothing. `approved`
   and `rejected` email the applicant, who is owed the answer, but only once the
   pipeline has invited them to the form. A decision that lands before the
@@ -334,7 +336,9 @@ The following rules are specific to OSE and add to that skill:
   of this kind on a branch that cannot reach a send.
 - Approval waits for every admin's legal name. apply 3 checks the admins on
   Open Collective after the form, reminds the applicant, and ends with a final
-  call in the thread. apply 6 refuses Approve until the check passes, unless
+  call in the thread, at the latest after a fixed time limit, so a check that
+  never succeeds blocks nothing for good. apply 6 refuses Approve until the
+  check passes, unless
   the final call was made or the application was escalated, and then says the
   approval was an override. The invitation never waits for a legal name. Any
   form, email, or message asking for one asks firmly and says where it goes on

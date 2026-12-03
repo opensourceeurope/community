@@ -1038,7 +1038,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Pairs each legal name answer with the row this run claimed and decides what follows.\n// OSE approves an application only once every admin has a legal name on Open Collective,\n// and apply 6 reads legal_name_check off the row to hold Approve back until then. The\n// admins are read from Open Collective now, not from oc_admins, because they change\n// after the application arrives. Only their public names leave this node, never a\n// legal name.\n//\n//   complete -> every admin has one. Approve is open.\n//   missing  -> admins_without_legal_name lists who has none. The applicant gets up to\n//               LEGAL_NAME_REMINDERS reminders, the first LEGAL_NAME_FIRST_REMINDER_MINUTES\n//               after the form and the rest LEGAL_NAME_REMINDER_EVERY_MINUTES apart. One\n//               interval after the last one, the thread gets the final call with the\n//               buttons, and from then on Approve works as an override.\n//   failed   -> the request failed, Open Collective returned an error, or the token cannot\n//               read legal names, which shows as our own host's legal name coming back\n//               empty. Nothing is sent to the applicant, and Approve stays blocked.\n//\n// Each action is posted in the thread once, on the change, so a check that finds what\n// the last one found stays silent. An application that is no longer pending on Open\n// Collective, or no longer exists there, is dropped: the decision sweep records it, and\n// its claim keeps it from being checked again before then.\nconst MINUTE = 60 * 1000;\nconst minutes = (value, fallback) => {\n  const parsed = Number(value);\n  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;\n};\nconst FIRST = minutes($env.LEGAL_NAME_FIRST_REMINDER_MINUTES, 4320);\nconst EVERY = minutes($env.LEGAL_NAME_REMINDER_EVERY_MINUTES, 10080);\nconst MAX = Math.max(1, Math.floor(minutes($env.LEGAL_NAME_REMINDERS, 3)));\nconst now = Date.now();\nconst olderThan = (value, mins) => {\n  const time = new Date(value || '').getTime();\n  return Number.isFinite(time) && now - time >= mins * MINUTE;\n};\nconst rows = $('Claim the row for the legal name check').all();\nconst out = [];\n$input.all().forEach((item, i) => {\n  // When the HTTP node fails as a whole, n8n passes its input rows through unchanged.\n  const passedThrough = item.json && typeof item.json.slug === 'string' && !('data' in item.json);\n  const row = passedThrough ? item.json : rows[i].json;\n  const res = passedThrough ? { error: { message: 'the request did not run' } } : (item.json || {});\n  const errors = Array.isArray(res.errors) ? res.errors : [];\n  if (errors.length && errors.every((e) => e && e.message === `No collective found with slug ${row.slug}`)) return;\n  const data = res.data || {};\n  const account = data.account;\n  let check = 'complete';\n  let reason = '';\n  const missing = [];\n  if (res.error || errors.length || !account) {\n    check = 'failed';\n    reason = res.error\n      ? String(res.error.message || res.error)\n      : (errors.length ? String(errors[0].message || 'unknown error') : 'no account in the response');\n  } else if (!account.host || account.host.slug !== row.host_slug || account.isApproved === true) {\n    return;\n  } else if (!data.host || !String(data.host.legalName || '').trim()) {\n    check = 'failed';\n    reason = 'the Open Collective token cannot read legal names, so it lacks the account scope';\n  } else {\n    const members = ((account.members || {}).nodes || []).map((m) => m && m.account).filter(Boolean);\n    if (!members.length) {\n      check = 'failed';\n      reason = 'Open Collective listed no admins';\n    }\n    members.forEach((admin) => {\n      if (!String(admin.legalName || '').trim()) {\n        missing.push(String(admin.name || admin.slug || 'an admin').replace(/\\s+/g, ' ').trim());\n      }\n    });\n    if (check !== 'failed' && missing.length) check = 'missing';\n  }\n  const previous = row.legal_name_check || '';\n  const sent = Math.max(0, Math.floor(Number(row.legal_name_reminders) || 0));\n  const finalCalled = !!row.legal_name_final_call_at;\n  let action = 'none';\n  if (check === 'failed') {\n    if (previous !== 'failed') action = 'failed';\n  } else if (check === 'complete') {\n    if (previous !== 'complete') action = 'complete';\n  } else if (!finalCalled && sent < MAX\n      && (sent === 0 ? olderThan(row.form_submitted_at, FIRST) : olderThan(row.legal_name_reminded_at, EVERY))) {\n    action = 'remind';\n  } else if (!finalCalled && sent >= MAX && olderThan(row.legal_name_reminded_at, EVERY)) {\n    action = 'final';\n  } else if (previous !== 'missing' || Number(row.legal_names_missing) !== missing.length) {\n    action = 'missing';\n  }\n  out.push({ json: {\n    ...row,\n    legal_name_check: check,\n    legal_name_check_reason: reason.slice(0, 300),\n    legal_names_missing: check === 'failed' ? (row.legal_names_missing ?? null) : missing.length,\n    admins_without_legal_name: missing,\n    legal_name_action: action,\n    legal_name_reminders: action === 'remind' ? sent + 1 : sent,\n    legal_name_reminders_max: MAX,\n    legal_name_first_reminder_minutes: FIRST,\n    legal_name_final_call: finalCalled || action === 'final',\n  }, pairedItem: { item: i } });\n});\nreturn out;"
+        "jsCode": "// Pairs each legal name answer with the row this run claimed and decides what follows.\n// OSE approves an application from Slack only once every admin has a legal name on Open\n// Collective, and apply 6 reads legal_name_check off the row to hold Approve back until\n// then. The admins are read from Open Collective now, not from oc_admins, because they\n// change after the application arrives. Only their public names leave this node, never\n// a legal name.\n//\n//   complete -> every admin has one. Approve is open.\n//   missing  -> admins_without_legal_name lists who has none. The applicant gets up to\n//               LEGAL_NAME_REMINDERS reminders, the first LEGAL_NAME_FIRST_REMINDER_MINUTES\n//               after the names were first found missing and the rest\n//               LEGAL_NAME_REMINDER_EVERY_MINUTES apart.\n//   failed   -> the first check of this row could not tell: the request failed, Open\n//               Collective returned an error, or the token cannot read legal names, which\n//               shows as our own host's legal name coming back empty. Approve stays\n//               blocked. A check that fails after an earlier one could tell keeps that\n//               earlier answer and says nothing, since apply 6 asks Open Collective again\n//               on Confirm anyway.\n//\n// legal_name_open_since starts the clock when the names stop being complete. One\n// interval after the last reminder, or the whole reminder window after the clock started,\n// whichever comes first, the thread gets the final call with the buttons, and from then on\n// Approve works as an override. The window also ends a check that never succeeds, such as\n// a token without the account scope, so no application stays blocked for good. A name that\n// goes missing again after a complete check starts a fresh round of reminders.\n//\n// Unlike the decision reads, an errors array does not throw here: the row records the\n// failure and the thread says so, and Approve stays blocked, so failing is safe. Each\n// change is posted in the thread once, so a check that finds what the last one found stays\n// silent. An application no longer pending on Open Collective, or gone from it, is\n// dropped: the decision sweep records it, and its claim keeps it from being checked again\n// before then.\nconst MINUTE = 60 * 1000;\nconst minutes = (value, fallback) => {\n  const parsed = Number(value);\n  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;\n};\nconst FIRST = minutes($env.LEGAL_NAME_FIRST_REMINDER_MINUTES, 4320);\nconst EVERY = minutes($env.LEGAL_NAME_REMINDER_EVERY_MINUTES, 10080);\nconst MAX = Math.max(1, Math.floor(minutes($env.LEGAL_NAME_REMINDERS, 3)));\nconst now = Date.now();\nconst nowIso = new Date(now).toISOString();\nconst olderThan = (value, mins) => {\n  const time = new Date(value || '').getTime();\n  return Number.isFinite(time) && now - time >= mins * MINUTE;\n};\nconst rows = $('Claim the row for the legal name check').all();\nconst out = [];\n$input.all().forEach((item, i) => {\n  // When the HTTP node fails as a whole, n8n passes its input rows through unchanged.\n  const passedThrough = item.json && typeof item.json.slug === 'string' && !('data' in item.json);\n  const row = passedThrough ? item.json : rows[i].json;\n  const res = passedThrough ? { error: { message: 'the request did not run' } } : (item.json || {});\n  const errors = Array.isArray(res.errors) ? res.errors : [];\n  if (errors.length && errors.every((e) => e && e.message === `No collective found with slug ${row.slug}`)) return;\n  const data = res.data || {};\n  const account = data.account;\n  let check = 'complete';\n  let reason = '';\n  const missing = [];\n  if (res.error || errors.length || !account) {\n    check = 'failed';\n    reason = res.error\n      ? String(res.error.message || res.error)\n      : (errors.length ? String(errors[0].message || 'unknown error') : 'no account in the response');\n  } else if (!account.host || account.host.slug !== row.host_slug || account.isApproved === true) {\n    return;\n  } else if (!data.host || !String(data.host.legalName || '').trim()) {\n    check = 'failed';\n    reason = 'the Open Collective token cannot read legal names, so it lacks the account scope';\n  } else {\n    const members = ((account.members || {}).nodes || []).map((m) => m && m.account).filter(Boolean);\n    if (!members.length) {\n      check = 'failed';\n      reason = 'Open Collective listed no admins';\n    }\n    members.forEach((admin) => {\n      if (!String(admin.legalName || '').trim()) {\n        missing.push(String(admin.name || admin.slug || 'an admin').replace(/\\s+/g, ' ').trim());\n      }\n    });\n    if (check !== 'failed' && missing.length) check = 'missing';\n  }\n  const previous = row.legal_name_check || '';\n  // A failed check after one that could tell keeps that answer.\n  const kept = check === 'failed' && (previous === 'complete' || previous === 'missing');\n  const state = kept ? previous : check;\n  const relapse = previous === 'complete' && state !== 'complete';\n  const openSince = state === 'complete' ? null\n    : (relapse || !row.legal_name_open_since ? nowIso : row.legal_name_open_since);\n  const sent = relapse ? 0 : Math.max(0, Math.floor(Number(row.legal_name_reminders) || 0));\n  const finalCallAt = relapse ? null : (row.legal_name_final_call_at || null);\n  const hasAddress = !!(row.contact_email || row.applicant_email);\n  let action = 'none';\n  if (state === 'complete') {\n    if (previous !== 'complete') action = 'complete';\n  } else if (state === 'missing' && !kept && !finalCallAt && sent < MAX && hasAddress\n      && (sent === 0 ? olderThan(openSince, FIRST) : olderThan(row.legal_name_reminded_at, EVERY))) {\n    action = 'remind';\n  } else if (!finalCallAt && ((sent >= MAX && olderThan(row.legal_name_reminded_at, EVERY))\n      || olderThan(openSince, FIRST + MAX * EVERY))) {\n    action = 'final';\n  } else if (state === 'failed') {\n    if (previous !== 'failed') action = 'failed';\n  } else if (!kept && (previous !== 'missing' || relapse || Number(row.legal_names_missing) !== missing.length)) {\n    action = 'missing';\n  }\n  out.push({ json: {\n    ...row,\n    legal_name_check: state,\n    legal_name_checked_now: check,\n    legal_name_check_reason: reason.slice(0, 300),\n    legal_names_missing: state === 'complete' ? 0 : (state === 'missing' && !kept ? missing.length : (row.legal_names_missing ?? null)),\n    admins_without_legal_name: kept ? [] : missing,\n    legal_name_action: action,\n    legal_name_reminders: action === 'remind' ? sent + 1 : sent,\n    legal_name_final_call_at: action === 'final' ? nowIso : finalCallAt,\n    legal_name_open_since: openSince,\n    legal_name_reminders_max: MAX,\n    legal_name_first_reminder_minutes: FIRST,\n  }, pairedItem: { item: i } });\n});\nreturn out;"
       },
       "id": "ce197de3-0753-4dd9-b8a3-c88236127c7b",
       "name": "Decide the legal name follow-up",
@@ -1159,6 +1159,8 @@
             "legal_name_check": "={{ $('Decide the legal name follow-up').item.json.legal_name_check }}",
             "legal_names_missing": "={{ $('Decide the legal name follow-up').item.json.legal_names_missing }}",
             "legal_name_reminders": "={{ $('Decide the legal name follow-up').item.json.legal_name_reminders }}",
+            "legal_name_final_call_at": "={{ $('Decide the legal name follow-up').item.json.legal_name_final_call_at || null }}",
+            "legal_name_open_since": "={{ $('Decide the legal name follow-up').item.json.legal_name_open_since || null }}",
             "legal_name_reminded_at": "={{ $now.toISO() }}",
             "dry_run": "={{ $('Render legal name reminder').item.json.suppressed }}"
           },
@@ -1174,7 +1176,7 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        1568,
+        2464,
         560
       ],
       "parameters": {
@@ -1198,7 +1200,9 @@
           "value": {
             "legal_name_check": "={{ $json.legal_name_check }}",
             "legal_names_missing": "={{ $json.legal_names_missing }}",
-            "legal_name_final_call_at": "={{ $json.legal_name_action === 'final' ? $now.toISO() : ($json.legal_name_final_call_at || null) }}"
+            "legal_name_reminders": "={{ $json.legal_name_reminders }}",
+            "legal_name_final_call_at": "={{ $json.legal_name_final_call_at || null }}",
+            "legal_name_open_since": "={{ $json.legal_name_open_since || null }}"
           },
           "matchingColumns": [],
           "schema": []
@@ -1212,12 +1216,12 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1344,
-        752
+        1792,
+        656
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// One thread reply for each change the legal name check found, so reviewers can see\n// whether Approve is open without opening Open Collective. A check that found what the\n// last one found posts nothing.\n//\n// The admins' names are their public Open Collective display names and the reason may be\n// Open Collective's own error text, so both are escaped for Slack: & first, then < and >,\n// so Slack reads them as text and not as a control sequence. The fixed wording keeps its\n// *bold* and emoji. The final call carries the Approve and Reject buttons apply 6 answers,\n// each with the slug alone, as on a submitted form.\nconst escapeSlack = (value) => String(value)\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\nconst listNames = (names) => {\n  const bold = names.map((n) => `*${escapeSlack(n)}*`);\n  return bold.length < 2 ? bold.join('') : `${bold.slice(0, -1).join(', ')} and ${bold[bold.length - 1]}`;\n};\nconst days = (mins) => {\n  const d = Math.round(Number(mins) / 1440);\n  return d === 1 ? '1 day' : `${d} days`;\n};\nconst LOCATION = 'Dashboard, Settings, Info, Legal name';\nconst out = [];\n$input.all().forEach((item) => {\n  const row = item.json;\n  if (!row.slack_thread_ts || !row.slack_channel_id || row.legal_name_action === 'none') return;\n  const names = Array.isArray(row.admins_without_legal_name) ? row.admins_without_legal_name : [];\n  const count = names.length === 1 ? '1 admin has' : `${names.length} admins have`;\n  const gate = row.legal_name_final_call\n    ? 'Approve still works, as an override after the final call.'\n    : 'Approve stays blocked until every admin has one.';\n  const max = row.legal_name_reminders_max;\n  let text = '';\n  let buttons = false;\n  switch (row.legal_name_action) {\n    case 'missing': {\n      const next = !row.legal_name_final_call && Number(row.legal_name_reminders) === 0\n        ? ` The applicant gets a reminder ${days(row.legal_name_first_reminder_minutes)} after the form.`\n        : '';\n      text = `:warning: ${count} no legal name on Open Collective: ${listNames(names)}. ${gate}${next}`;\n      break;\n    }\n    case 'remind':\n      text = `:email: Legal name reminder ${row.legal_name_reminders} of ${max} sent to the applicant. Still missing: ${listNames(names)}. They add it under ${LOCATION}.`;\n      break;\n    case 'final':\n      text = `:rotating_light: Nothing changed after ${max} legal name reminders. Still no legal name on Open Collective: ${listNames(names)}.\\nSomeone needs to make the final call. Approve now works despite the missing names, or reject the application.`;\n      buttons = true;\n      break;\n    case 'complete':\n      text = ':white_check_mark: Every admin has a legal name on Open Collective. Approve is open.';\n      break;\n    case 'failed': {\n      const why = row.legal_name_check_reason ? ` (${escapeSlack(row.legal_name_check_reason)})` : '';\n      text = `:grey_question: The admins' legal names could not be checked on Open Collective${why}. ${row.legal_name_final_call ? 'Approve still works, as an override after the final call.' : 'Approve stays blocked until a check succeeds.'} The check runs again on its own.`;\n      break;\n    }\n    default:\n      return;\n  }\n  const blocks = [{ type: 'section', text: { type: 'mrkdwn', text } }];\n  if (buttons) {\n    blocks.push({ type: 'actions', block_id: 'ose_decision', elements: [\n      { type: 'button', action_id: 'ose_decide_approve', style: 'primary', value: row.slug,\n        text: { type: 'plain_text', text: 'Approve…' } },\n      { type: 'button', action_id: 'ose_decide_reject', style: 'danger', value: row.slug,\n        text: { type: 'plain_text', text: 'Reject…' } },\n    ] });\n  }\n  out.push({ json: { slug: row.slug, channel: row.slack_channel_id, thread_ts: row.slack_thread_ts, text, blocks } });\n});\nreturn out;"
+        "jsCode": "// One thread reply for each change the legal name check found, so reviewers can see\n// whether Approve is open without opening Open Collective. Only rows with a change and a\n// thread reach this node. Each item carries its row on, so the guard after the Slack post\n// can record exactly the rows whose reply landed, and a reply that failed is tried again\n// on the next check. The final call carries the Approve and Reject buttons apply 6\n// answers, each with the slug alone, as on a submitted form.\n// The admins' names are their public Open Collective display names and the reason may be\n// Open Collective's own error text, so both are escaped for Slack: & first, then < and >,\n// so Slack reads them as text and not as a control sequence. The fixed wording keeps its\n// *bold* and emoji.\nconst escapeSlack = (value) => String(value)\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\nconst listNames = (names) => {\n  const bold = names.map((n) => `*${escapeSlack(n)}*`);\n  return bold.length < 2 ? bold.join('') : `${bold.slice(0, -1).join(', ')} and ${bold[bold.length - 1]}`;\n};\nconst days = (mins) => {\n  const d = Math.round(Number(mins) / 1440);\n  return d === 1 ? '1 day' : `${d} days`;\n};\nconst out = [];\n$input.all().forEach((item, index) => {\n  const row = item.json;\n  const names = Array.isArray(row.admins_without_legal_name) ? row.admins_without_legal_name : [];\n  const count = names.length === 1 ? '1 admin has' : `${names.length} admins have`;\n  const gate = row.legal_name_final_call_at && row.legal_name_action !== 'final'\n    ? 'Approve still works, as an override after the final call.'\n    : 'Approve stays blocked until every admin has one.';\n  let text = '';\n  let buttons = false;\n  switch (row.legal_name_action) {\n    case 'missing': {\n      const next = !row.legal_name_final_call_at && Number(row.legal_name_reminders) === 0\n        ? ` The applicant gets a reminder in ${days(row.legal_name_first_reminder_minutes)}.`\n        : '';\n      text = `:warning: ${count} no legal name on Open Collective: ${listNames(names)}. ${gate}${next}`;\n      break;\n    }\n    case 'final': {\n      const opened = new Date(row.legal_name_open_since || '').getTime();\n      const waited = Number.isFinite(opened) ? ` ${days((Date.now() - opened) / 60000)} on,` : '';\n      const reminders = Number(row.legal_name_reminders) || 0;\n      const sent = reminders === 1 ? '1 legal name reminder' : `${reminders} legal name reminders`;\n      text = names.length\n        ? `:rotating_light: Nothing changed after ${sent}.${waited} still no legal name on Open Collective: ${listNames(names)}.`\n        : `:rotating_light:${waited} the admins' legal names are still not confirmed on Open Collective${reminders ? `, after ${sent}` : ''}.`;\n      text += '\\nSomeone needs to make the final call. Approve now works despite the missing names, or reject the application.';\n      buttons = true;\n      break;\n    }\n    case 'complete':\n      text = ':white_check_mark: Every admin has a legal name on Open Collective. Approve is open.';\n      break;\n    case 'failed': {\n      const why = row.legal_name_check_reason ? ` (${escapeSlack(row.legal_name_check_reason)})` : '';\n      text = `:grey_question: The admins' legal names could not be checked on Open Collective${why}. Approve stays blocked until a check succeeds. The check runs again on its own.`;\n      break;\n    }\n    default:\n      return;\n  }\n  const blocks = [{ type: 'section', text: { type: 'mrkdwn', text } }];\n  if (buttons) {\n    blocks.push({ type: 'actions', block_id: 'ose_decision', elements: [\n      { type: 'button', action_id: 'ose_decide_approve', style: 'primary', value: row.slug,\n        text: { type: 'plain_text', text: 'Approve…' } },\n      { type: 'button', action_id: 'ose_decide_reject', style: 'danger', value: row.slug,\n        text: { type: 'plain_text', text: 'Reject…' } },\n    ] });\n  }\n  out.push({ json: { ...row, channel: row.slack_channel_id, thread_ts: row.slack_thread_ts, text, blocks },\n    pairedItem: { item: index } });\n});\nreturn out;"
       }
     },
     {
@@ -1226,8 +1230,8 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.7,
       "position": [
-        1568,
-        752
+        2016,
+        656
       ],
       "parameters": {
         "select": "channel",
@@ -1260,6 +1264,106 @@
       "waitBetweenTries": 5000,
       "webhookId": "87855c74-8a9c-4923-bbd0-ed46bf26a4dc",
       "disabled": false
+    },
+    {
+      "id": "76f07389-24b9-4f88-b24a-711eacf65fe3",
+      "name": "Render legal name reminder thread reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        368
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// The reminders apply 3 just sent, posted once each has been recorded. A send that failed\n// stopped the run before this, so every reminder named here went out.\n// The admins' names are their public Open Collective display names and the reason may be\n// Open Collective's own error text, so both are escaped for Slack: & first, then < and >,\n// so Slack reads them as text and not as a control sequence. The fixed wording keeps its\n// *bold* and emoji.\nconst escapeSlack = (value) => String(value)\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\nconst listNames = (names) => {\n  const bold = names.map((n) => `*${escapeSlack(n)}*`);\n  return bold.length < 2 ? bold.join('') : `${bold.slice(0, -1).join(', ')} and ${bold[bold.length - 1]}`;\n};\n// A dry run sent the email to DRY_RUN_RECIPIENT, so the reply says so instead of claiming\n// the applicant has it. Same rule as the render node: only the exact string false is live.\nconst suppressed = String($env.DRY_RUN || '').trim().toLowerCase() !== 'false';\nconst to = suppressed ? ' (dry run, so it went to DRY_RUN_RECIPIENT)' : '';\nconst out = [];\n$('Decide the legal name follow-up').all().forEach((item) => {\n  const row = item.json;\n  if (row.legal_name_action !== 'remind' || !row.slack_thread_ts || !row.slack_channel_id) return;\n  const names = Array.isArray(row.admins_without_legal_name) ? row.admins_without_legal_name : [];\n  out.push({ json: { slug: row.slug, channel: row.slack_channel_id, thread_ts: row.slack_thread_ts,\n    text: `:email: Legal name reminder ${row.legal_name_reminders} of ${row.legal_name_reminders_max} sent to the applicant${to}. Still missing: ${listNames(names)}. They add it under Dashboard, Settings, Info, Legal name.` } });\n});\nreturn out;"
+      }
+    },
+    {
+      "id": "37935e4b-9cd4-4238-a8ee-ae954ddf9a33",
+      "name": "Reply that the legal name reminder was sent",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2464,
+        368
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.channel }}"
+        },
+        "text": "={{ $json.text }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false,
+          "thread_ts": {
+            "replyValues": {
+              "thread_ts": "={{ $json.thread_ts }}"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "IaMw5QbOtl3cY80f",
+          "name": "slack-bot"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "webhookId": "94028e8a-23ed-4dde-b220-693bcc3985ce",
+      "disabled": false
+    },
+    {
+      "id": "7a9473fe-b688-4af3-8460-b2e598484b0b",
+      "name": "Thread reply for the legal name check?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        560
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "27239fad-80e6-482b-8d79-aa59c045b0ba",
+              "leftValue": "={{ $json.legal_name_action !== 'none' && !!$json.slack_thread_ts && !!$json.slack_channel_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// The Slack node continues on error so one unreachable row cannot starve the others. A\n// failed post arrives here as an error object with no message.ts. Recording that row would\n// mark a change as told when nobody saw it, a final call without its buttons among them, so\n// drop it: its legal name columns stay as they were and the next check posts again.\nconst rendered = $('Render legal name thread reply').all();\nreturn $input.all()\n  .map((item, index) => ({ item, source: rendered[index] ? rendered[index].json : null }))\n  .filter(({ item, source }) => Boolean(source) && Boolean(item.json && item.json.message && item.json.message.ts))\n  .map(({ source }) => ({ json: source }));"
+      },
+      "id": "45ac833d-c412-4a62-9843-c9f1911a85b3",
+      "name": "Skip legal name replies Slack did not take",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        656
+      ]
     }
   ],
   "connections": {
@@ -1627,11 +1731,6 @@
             "node": "Legal name reminder due?",
             "type": "main",
             "index": 0
-          },
-          {
-            "node": "Render legal name thread reply",
-            "type": "main",
-            "index": 0
           }
         ]
       ]
@@ -1647,7 +1746,7 @@
         ],
         [
           {
-            "node": "Record the legal name check",
+            "node": "Thread reply for the legal name check?",
             "type": "main",
             "index": 0
           }
@@ -1681,6 +1780,68 @@
         [
           {
             "node": "Reply about the admins' legal names",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record the legal name reminder": {
+      "main": [
+        [
+          {
+            "node": "Render legal name reminder thread reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render legal name reminder thread reply": {
+      "main": [
+        [
+          {
+            "node": "Reply that the legal name reminder was sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Thread reply for the legal name check?": {
+      "main": [
+        [
+          {
+            "node": "Render legal name thread reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record the legal name check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply about the admins' legal names": {
+      "main": [
+        [
+          {
+            "node": "Skip legal name replies Slack did not take",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip legal name replies Slack did not take": {
+      "main": [
+        [
+          {
+            "node": "Record the legal name check",
             "type": "main",
             "index": 0
           }
