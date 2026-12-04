@@ -79,11 +79,18 @@ The following table lists the columns of `ose_applications`:
 | `slack_decided_by` | String | apply 6 | The Slack user who confirmed a decision in the dialog, as `<@USERID> (name)`. Set right before apply 6 asks Open Collective to decide. |
 | `decision_email_body` | String | apply 6 | The body of the closing email as the person edited it in the Slack dialog, for this application only. Empty means the decision branch uses the template. |
 | `decision_email_for` | String | apply 6 | `approved` or `rejected`, the decision `decision_email_body` was written for. The decision branch uses the edited body only when this equals the decision Open Collective reports, so a body written for an approval never goes out with a rejection. |
+| `legal_name_check` | String | follow-up | What apply 3 last found when it checked the admins' legal names on Open Collective after the form: `complete` when every admin has one, `missing` when at least one has none, `failed` when no check of this row has ever been able to tell. A check that fails after one that could tell keeps the earlier answer. Empty before the first check. apply 6 opens Approve only on `complete`, unless `legal_name_final_call_at` is set or the stage is `escalated`, and asks Open Collective again on Confirm. The thread hears about each change once, and on a row with a thread, a change other than a reminder is recorded only once its thread reply landed, so a failed post is retried on the next check. A reminder is recorded once the email went out. |
+| `legal_names_missing` | Number | follow-up | How many admins had no legal name at the last check that could tell. The weekly digest shows it. No column stores the admins' names or legal names, but each check's Open Collective response, legal names included, stays in that execution's saved data, and so in backups, until n8n prunes it. The same holds for apply 6's check on Confirm. |
+| `legal_names_checked_at` | Date | follow-up | When apply 3 last took this row to check its admins' legal names. A claim as well as a throttle: a row is checked again only after `LEGAL_NAME_CHECK_MINUTES`. See "The claim columns". |
+| `legal_name_open_since` | Date | follow-up | When the admins' legal names stopped being complete: the first check of the row, or a later check that found a name missing again after a complete one, which also starts a fresh round of reminders. Empty while every admin has one. The first reminder is due `LEGAL_NAME_FIRST_REMINDER_MINUTES` after it, and the final call at the latest `LEGAL_NAME_FIRST_REMINDER_MINUTES` plus `LEGAL_NAME_REMINDERS` times `LEGAL_NAME_REMINDER_EVERY_MINUTES` after it, even when no reminder could be sent or no check succeeded. |
+| `legal_name_reminders` | Number | follow-up | How many legal name reminder emails went out in the current round, at most `LEGAL_NAME_REMINDERS`. A row with no address gets none, and reaches the final call by the time limit instead. |
+| `legal_name_reminded_at` | Date | follow-up | When the last legal name reminder went out. The next one, or the final call, is due `LEGAL_NAME_REMINDER_EVERY_MINUTES` later. |
+| `legal_name_final_call_at` | Date | follow-up | When apply 3 posted the final call, with the Approve and Reject buttons, one `LEGAL_NAME_REMINDER_EVERY_MINUTES` after the last reminder or at the time limit `legal_name_open_since` describes. From then on apply 6 lets Approve through without every legal name, as an override it warns about. |
 
 ### The claim columns
 
 `ai_review_claimed_at`, `form_invite_claimed_at`, `ai_summary_claimed_at`,
-and `slack_decision_claimed_at` record that a workflow run has taken a row to
+`legal_names_checked_at`, and `slack_decision_claimed_at` record that a workflow run has taken a row to
 work on. Every other timestamp here records something that happened to the
 application. These columns record an intention, so read them as a lock and never
 as evidence that a review, an invitation, a summary, or a decision exists.
@@ -92,7 +99,8 @@ the columns that say the work was done.
 
 apply 2, apply 3, apply 5, and apply 6 each stamp their column before the
 expensive step. That step is the model call in apply 2 and apply 5, the email
-in apply 3, and the call that asks Open Collective to decide in apply 6. The
+in apply 3 (the invitation, or the legal name lookup that may send a
+reminder), and the call that asks Open Collective to decide in apply 6. The
 stamp is a conditional update. Its filter names the value that the run has
 read, null included, so the update is a compare and swap: it matches only if
 no other run changed the value first. Of several runs that start at the same
@@ -280,9 +288,15 @@ Not every `{{ placeholder }}` used in `automation/emails/*.md` and
   otherwise. apply 3 looks each admin up right before sending and passes on
   only their public names. No column stores the result, but the lookup's
   response, legal names included, stays in that execution's saved data, and
-  so in backups, until n8n prunes it. The invitation asks for a legal name
-  firmly but never as a condition, so a failed lookup or a token without the
-  `account` scope leaves the paragraph out and says so in the Slack thread.
+  so in backups, until n8n prunes it. The invitation says OSE approves only
+  once every admin has a legal name, but the invitation itself never waits for
+  one, so a failed lookup or a token without the `account` scope leaves the
+  paragraph out and says so in the Slack thread. The check that holds approval
+  back runs after the form. See `legal_name_check`.
+- `admin_list`: the legal name reminder's list of admins with no legal name
+  on Open Collective, one `- Name` line each, by their public display names.
+  apply 3 reads them from Open Collective at each check, so no column stores
+  them.
 - `one_admin_note`: a paragraph in the form invitation, filled only when
   `oc_admins` lists exactly one admin, and empty otherwise. It says one admin is
   fine, but a second is needed before an admin invoices the Collective for paid

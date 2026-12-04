@@ -418,6 +418,31 @@
           "applied_at": "2026-11-03T10:00:00.000Z",
           "slack_channel_id": "C0SAMPLE",
           "slack_thread_ts": "1730000000.000300"
+        },
+        {
+          "slug": "waiting-names",
+          "collective_name": "Waiting Names",
+          "stage": "awaiting_decision",
+          "form_submitted_at": "2026-10-25T10:00:00.000Z",
+          "legal_name_check": "missing",
+          "legal_names_missing": 2,
+          "legal_name_reminders": 1,
+          "legal_name_reminded_at": "2026-10-29T10:00:00.000Z",
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000400"
+        },
+        {
+          "slug": "final-call",
+          "collective_name": "Final Call",
+          "stage": "awaiting_decision",
+          "form_submitted_at": "2026-10-01T10:00:00.000Z",
+          "legal_name_check": "missing",
+          "legal_names_missing": 1,
+          "legal_name_reminders": 3,
+          "legal_name_reminded_at": "2026-10-20T10:00:00.000Z",
+          "legal_name_final_call_at": "2026-10-27T10:00:00.000Z",
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000500"
         }
       ]
     }
@@ -617,6 +642,16 @@
           "slack_thread_ts": "1730000000.000100"
         }
       ],
+      "Choose the pending application": [
+        {
+          "ok": true,
+          "application_id": "ha_sample",
+          "legal_names_missing": [
+            "Ada Example"
+          ],
+          "legal_names_unchecked": ""
+        }
+      ],
       "Post the private note": [
         {
           "data": {
@@ -695,6 +730,167 @@
           "slack_channel_id": "C0SAMPLE",
           "slack_thread_ts": "1730000000.000100",
           "decision": "approved"
+        }
+      ]
+    }
+  },
+  "Render legal name reminder": {
+    "feeds": {
+      "Legal name reminder due?": [
+        {
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "host_slug": "europe",
+          "slack_channel_id": "C0SAMPLE",
+          "slug": "sample-collective",
+          "applicant_email": "applicant@example.org",
+          "admins_without_legal_name": [
+            "Ada Example",
+            "Sam <Nickname>"
+          ],
+          "legal_name_action": "remind",
+          "legal_name_reminders": 1
+        }
+      ]
+    }
+  },
+  "Render legal name thread reply": {
+    "feeds": {
+      "Thread reply for the legal name check?": [
+        {
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "host_slug": "europe",
+          "slack_channel_id": "C0SAMPLE",
+          "slug": "found",
+          "slack_thread_ts": "1730000000.000100",
+          "legal_name_reminders_max": 3,
+          "legal_name_first_reminder_minutes": 4320,
+          "legal_name_reminders": 0,
+          "admins_without_legal_name": [
+            "Ada Example",
+            "Sam <!channel>"
+          ],
+          "legal_name_action": "missing",
+          "legal_name_open_since": "2026-11-01T10:00:00.000Z",
+          "legal_name_can_remind": true
+        },
+        {
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "host_slug": "europe",
+          "slack_channel_id": "C0SAMPLE",
+          "slug": "final-call",
+          "slack_thread_ts": "1730000000.000300",
+          "legal_name_reminders_max": 3,
+          "legal_name_first_reminder_minutes": 4320,
+          "legal_name_reminders": 3,
+          "admins_without_legal_name": [
+            "Ada Example"
+          ],
+          "legal_name_action": "final",
+          "legal_name_open_since": "2026-11-01T10:00:00.000Z",
+          "legal_name_final_call_at": "2026-11-25T10:00:00.000Z",
+          "legal_name_can_remind": true
+        },
+        {
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "host_slug": "europe",
+          "slack_channel_id": "C0SAMPLE",
+          "slug": "complete",
+          "slack_thread_ts": "1730000000.000400",
+          "legal_name_reminders_max": 3,
+          "legal_name_first_reminder_minutes": 4320,
+          "legal_name_reminders": 0,
+          "admins_without_legal_name": [],
+          "legal_name_action": "complete",
+          "legal_name_open_since": "2026-11-01T10:00:00.000Z",
+          "legal_name_can_remind": true
+        },
+        {
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "host_slug": "europe",
+          "slack_channel_id": "C0SAMPLE",
+          "slug": "failed",
+          "slack_thread_ts": "1730000000.000500",
+          "legal_name_reminders_max": 3,
+          "legal_name_first_reminder_minutes": 4320,
+          "legal_name_reminders": 0,
+          "admins_without_legal_name": [],
+          "legal_name_action": "failed",
+          "legal_name_check_reason": "the Open Collective token cannot read legal names, so it lacks the account scope",
+          "legal_name_open_since": "2026-11-01T10:00:00.000Z",
+          "legal_name_can_remind": true
+        },
+        {
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "host_slug": "europe",
+          "slack_channel_id": "C0SAMPLE",
+          "slug": "final-unchecked",
+          "slack_thread_ts": "1730000000.000700",
+          "legal_name_reminders_max": 3,
+          "legal_name_first_reminder_minutes": 4320,
+          "legal_name_reminders": 0,
+          "admins_without_legal_name": [],
+          "legal_name_action": "final",
+          "legal_name_open_since": "2026-11-01T10:00:00.000Z",
+          "legal_name_final_call_at": "2026-11-25T10:00:00.000Z",
+          "legal_name_can_remind": true
+        }
+      ]
+    }
+  },
+  "Render legal name reminder thread reply": {
+    "feeds": {
+      "Record the legal name reminder": [
+        {
+          "slug": "reminded"
+        }
+      ],
+      "Decide the legal name follow-up": [
+        {
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "host_slug": "europe",
+          "slack_channel_id": "C0SAMPLE",
+          "slug": "reminded",
+          "slack_thread_ts": "1730000000.000200",
+          "legal_name_reminders_max": 3,
+          "legal_name_first_reminder_minutes": 4320,
+          "legal_name_reminders": 2,
+          "admins_without_legal_name": [
+            "Ada Example"
+          ],
+          "legal_name_action": "remind",
+          "legal_name_open_since": "2026-11-01T10:00:00.000Z"
+        },
+        {
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "host_slug": "europe",
+          "slack_channel_id": "C0SAMPLE",
+          "slug": "found",
+          "slack_thread_ts": "1730000000.000100",
+          "legal_name_reminders_max": 3,
+          "legal_name_first_reminder_minutes": 4320,
+          "legal_name_reminders": 0,
+          "admins_without_legal_name": [
+            "Ada Example",
+            "Sam <!channel>"
+          ],
+          "legal_name_action": "missing",
+          "legal_name_open_since": "2026-11-01T10:00:00.000Z"
         }
       ]
     }
