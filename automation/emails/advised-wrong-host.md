@@ -19,8 +19,19 @@ linked below.
 
 {{ form_url }}
 
-The more detail you give in the form, the better the human review. And if the
-other host really is the better fit, applying there instead is completely fine.
+The more detail you give in the form, the better the human review.
+
+If the other host really is the better fit, applying there instead is
+completely fine. Open Collective lets a Collective apply to one host at a
+time, so switching takes two steps:
+
+1. On Open Collective, open your Collective's Dashboard, go to Settings,
+   then Fiscal Host, and withdraw your application to us.
+2. Apply to Open Collective Europe from its page:
+   https://opencollective.com/oce-foundation-eur
+
+If you think we are the right host after all, fill in the form above
+instead.
 
 Questions or disagreement? Reply to this email and a reviewer will read it.
 
