@@ -157,7 +157,8 @@ flowchart TD
     A2 --> A3["apply 3 — follow-up<br>emails the form invitation<br>(reminds and escalates if it stays quiet)"]
     A3 --> A4["apply 4 — application form<br>the applicant answers,<br>their answers go to the Slack thread"]
     A4 --> A5s["apply 5 — application summary<br>reads the answers and the README,<br>summarizes them in the thread"]
-    A5s --> HUMAN(["A human approves or rejects<br>with the buttons in the<br>Slack thread (apply 6)"])
+    A5s --> LN["apply 3 — legal names<br>checks every admin's legal name,<br>reminds the applicant, then a final call"]
+    LN --> HUMAN(["A human approves or rejects<br>with the buttons in the<br>Slack thread (apply 6),<br>Approve waits for the legal names"])
     A5s --> GONE(["Or the Collective moves<br>to another fiscal host,<br>or is deleted"])
     HUMAN --> A5["apply 1a or 1b, decision branch<br>records the outcome"]
     GONE --> A5
