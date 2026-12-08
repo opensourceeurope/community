@@ -759,6 +759,16 @@
             "Ada Example",
             "Sam <Nickname>"
           ],
+          "admins_without_legal_name_accounts": [
+            {
+              "name": "Ada Example",
+              "slug": "ada-example"
+            },
+            {
+              "name": "Sam <Nickname>",
+              "slug": "bad slug/../x"
+            }
+          ],
           "legal_name_action": "remind",
           "legal_name_reminders": 1
         }
