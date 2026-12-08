@@ -582,7 +582,8 @@ an admin invoices paid work. They fill `legal_name_note` with a request that
 names the admins who have no legal name on Open Collective.
 `legal-name-reminder.md`, which apply 3 sends after the form while an admin
 still lacks a legal name, fills `admin_list` with those admins' public names,
-one per line. See "Filling the
+one per line, each with a link to that admin's own Open Collective settings
+page. See "Filling the
 email and prompt templates" in [`docs/data-tables.md`](docs/data-tables.md) for
 where each value comes from.
 

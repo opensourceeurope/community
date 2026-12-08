@@ -309,9 +309,11 @@ Not every `{{ placeholder }}` used in `automation/emails/*.md` and
   paragraph out and says so in the Slack thread. The check that holds approval
   back runs after the form. See `legal_name_check`.
 - `admin_list`: the legal name reminder's list of admins with no legal name
-  on Open Collective, one `- Name` line each, by their public display names.
-  apply 3 reads them from Open Collective at each check, so no column stores
-  them.
+  on Open Collective, one line each, by their public display names. Each line
+  links to that admin's own settings page,
+  `https://opencollective.com/dashboard/<slug>/info`, where the Legal name field
+  is, unless the slug is not plain letters, digits, and hyphens. apply 3 reads
+  them from Open Collective at each check, so no column stores them.
 - `one_admin_note`: a paragraph in the form invitation, filled only when
   `oc_admins` lists exactly one admin, and empty otherwise. It says one admin is
   fine, but a second is needed before an admin invoices the Collective for paid
