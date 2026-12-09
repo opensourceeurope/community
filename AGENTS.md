@@ -312,18 +312,20 @@ The following rules are specific to OSE and add to that skill:
 - A decision is read from the applicant's public account fields, never from
   `account.hostApplicationRequests`, which needs Collective admin the host-admin
   token cannot have. `host.slug` matching the row's `host_slug` with
-  `isApproved` is an approval, a null `host` a rejection, and a different `host`
-  `resigned`. Any node reading an Open Collective response must throw on an
-  `errors` array rather than skip the item, except
-  `No collective found with slug <slug>` for the row's own slug, which closes
-  that deleted Collective as `resigned`. An error about one row must never stop
-  the others, so such an exception is matched exactly and covers that row alone.
-  Two reads are exempt from throwing, both apply 3's admin legal name checks.
-  The one before the invitation only decides whether the invitation asks for
-  legal names: it reports an error in the Slack thread and sends the
-  invitation without that request, so asking never holds an invitation back.
-  The one after the form records `failed`, says so in the thread, and keeps
-  Approve blocked, so an error fails safe.
+  `isApproved` is an approval, and a different `host` `resigned`. A null `host`
+  is a rejection only when the host, asked with the host-admin token for
+  `REJECTED` applications of that slug, has one since `applied_at`. Otherwise it
+  is a withdrawal, which leaves the same public fields, and `resigned`. Any node
+  reading an Open Collective response must throw on an `errors` array rather
+  than skip the item, except `No collective found with slug <slug>` for the
+  row's own slug, which closes that deleted Collective as `resigned`. An error
+  about one row must never stop the others, so such an exception is matched
+  exactly and covers that row alone. Two reads are exempt from throwing, both
+  apply 3's admin legal name checks. The one before the invitation only decides
+  whether the invitation asks for legal names: it reports an error in the Slack
+  thread and sends the invitation without that request, so asking never holds an
+  invitation back. The one after the form records `failed`, says so in the
+  thread, and keeps Approve blocked, so an error fails safe.
 - An outcome the applicant did not ask for tells them nothing. `approved`
   and `rejected` email the applicant, who is owed the answer, but only once the
   pipeline has invited them to the form. A decision that lands before the

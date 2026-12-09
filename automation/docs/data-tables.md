@@ -153,8 +153,9 @@ then the escalation branch:
 7. `approved`: the terminal decision, recorded from Open Collective.
 8. `rejected`: the terminal decision, recorded from Open Collective.
 9. `resigned`: terminal, and not a decision. The Collective is hosted
-   somewhere other than OSE, or no longer exists on Open Collective, so the
-   application can end in neither an approval nor a rejection here.
+   somewhere other than OSE, withdrew its application, or no longer exists on
+   Open Collective, so the application can end in neither an approval nor a
+   rejection here.
 10. `escalated`: no activity within `ESCALATE_AFTER_MINUTES` of the reminder,
     so the sweep flags it for a human. It is not terminal. An escalated row
     resumes its normal path once the applicant acts.
@@ -163,16 +164,28 @@ then the escalation branch:
 
 The decision branch of apply 1a and apply 1b asks Open Collective for the
 applicant's own public account fields, and reads `host` and `isApproved` off
-the answer. The following table lists the shapes that come back. Every shape
-but one ends the application:
+the answer. In the same query it asks the host, with the host-admin token,
+for the `REJECTED` applications of that slug, `hostApplications` searched by
+`@slug`. The following table lists the shapes that come back. Every shape but
+one ends the application:
 
-| `host` | `isApproved` | Outcome |
+| `host` | A `REJECTED` application since `applied_at` | Outcome |
 |---|---|---|
-| the row's `host_slug` | `false` | still pending, the row is left alone |
-| the row's `host_slug` | `true` | `approved` |
-| `null` | any | `rejected` |
+| the row's `host_slug`, `isApproved` false | any | still pending, the row is left alone |
+| the row's `host_slug`, `isApproved` true | any | `approved` |
+| `null` | yes | `rejected` |
+| `null` | no | `resigned` |
 | any other host | any | `resigned` |
-| no Collective with that slug | no account | `resigned` |
+| no Collective with that slug | any | `resigned` |
+
+A null `host` alone does not tell a rejection from a withdrawal, and a
+withdrawal fires no webhook, so the sweep finds it. A rejection marks the
+application `REJECTED` on the host. A withdrawal does not. The query must name
+that status: without it Open Collective lists only applications from
+Collectives the host still hosts, which hides every rejection. A `REJECTED`
+application created before `applied_at` belongs to an earlier application and
+does not count, and a row without a readable `applied_at` counts none. A withdrawal never gets the closing email, and its Slack reply
+says the applicant most likely withdrew.
 
 `resigned` is never emailed to the applicant. `approved` and `rejected` each
 send the applicant an email when `form_invited_at` is set, because OSE made a
