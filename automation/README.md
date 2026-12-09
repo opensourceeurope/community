@@ -624,8 +624,8 @@ to fill in the form either. The Slack reply in the application's thread says
 which email went out, or that none did.
 
 An applicant who withdraws on Open Collective leaves the same public fields as
-a rejection. The decision branch counts a rejection only when OSE has a
-`REJECTED` application from that Collective, so a withdrawal is closed as
+a rejection. The decision branch counts a rejection only when OSE has marked
+this application `REJECTED`, not an earlier one, so a withdrawal is closed as
 `resigned` and gets no email.
 
 The rule reads only the row. An applicant who answered by replying to an email

@@ -169,7 +169,7 @@ for the `REJECTED` applications of that slug, `hostApplications` searched by
 `@slug`. The following table lists the shapes that come back. Every shape but
 one ends the application:
 
-| `host` | A `REJECTED` application since `applied_at` | Outcome |
+| `host` | A `REJECTED` application from this application | Outcome |
 |---|---|---|
 | the row's `host_slug`, `isApproved` false | any | still pending, the row is left alone |
 | the row's `host_slug`, `isApproved` true | any | `approved` |

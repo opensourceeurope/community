@@ -1238,7 +1238,8 @@ authenticates fine and then every fetch fails with an authorization error.
 
    - `host` covers fiscal-host data, and approving or rejecting from Slack.
    - `applications` covers the host's list of applications that intake and
-     apply 6 read.
+     apply 6 read, and the rejected applications the decision branch checks
+     to tell a rejection from a withdrawal.
    - `email` covers the applicant admin addresses that intake stores as the
      contact address.
    - `account` lets apply 3 see whether each admin of an applying Collective
