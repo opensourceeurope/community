@@ -21,8 +21,8 @@ account named after the project or an organization.
 
 Belgian anti-money-laundering rules require us to know who manages each
 collective's money, and the admins do. Open Collective keeps the legal name
-private. Only the admin and we, as your fiscal host, can see it, so a nickname
-can stay the public name. Our documentation explains more:
+private. Only the admin, Open Collective, and we, as your fiscal host, can see
+it, so a nickname can stay the public name. Our documentation explains more:
 https://www.opensourceeurope.org/docs/getting-started/how-to-apply/application-questions/#administrators-legal-names
 
 We check again on our own, so there is no need to reply once it is done. If
