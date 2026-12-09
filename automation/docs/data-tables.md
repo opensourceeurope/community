@@ -183,8 +183,10 @@ withdrawal fires no webhook, so the sweep finds it. A rejection marks the
 application `REJECTED` on the host. A withdrawal does not. The query must name
 that status: without it Open Collective lists only applications from
 Collectives the host still hosts, which hides every rejection. A `REJECTED`
-application created before `applied_at` belongs to an earlier application and
-does not count, and a row without a readable `applied_at` counts none. A withdrawal never gets the closing email, and its Slack reply
+application created more than a day before `applied_at` belongs to an earlier
+application and does not count, and a row without a readable `applied_at`
+counts none. The day of slack absorbs a stored date that lost its precision or
+timezone. A withdrawal never gets the closing email, and its Slack reply
 says the applicant most likely withdrew.
 
 `resigned` is never emailed to the applicant. `approved` and `rejected` each
