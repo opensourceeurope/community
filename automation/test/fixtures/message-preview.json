@@ -128,6 +128,10 @@
         {
           "slug": "deleted-collective",
           "collective_gone": true
+        },
+        {
+          "slug": "withdrawn-application",
+          "withdrawn": true
         }
       ],
       "Record the resignation": [
@@ -142,6 +146,12 @@
           "org": "OSE",
           "slack_channel_id": "C0SAMPLE",
           "slack_thread_ts": "1730000000.000200"
+        },
+        {
+          "slug": "withdrawn-application",
+          "org": "OSE",
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000300"
         }
       ]
     }
