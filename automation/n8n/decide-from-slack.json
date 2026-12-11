@@ -269,17 +269,89 @@
       "alwaysOutputData": true
     },
     {
-      "id": "30922829-be56-5ca5-aba7-4b5c596df6a1",
-      "name": "Render the decision dialog",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "id": "eb4e3d88-ebee-519d-b180-4ba2dbaca870",
+      "name": "Check the legal names now?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
       "position": [
         1568,
         0
       ],
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "728fb98f-af2a-5971-b3c9-e5580b60b3f7",
+              "leftValue": "={{ String($env.SLACK_DECIDERS || '').split(',').map((id) => id.trim()).filter(Boolean).includes(($('Route by interaction').first().json.payload.user || {}).id || '') && $('Route by interaction').first().json.payload.actions[0].action_id === 'ose_decide_approve' && $json.slug === $('Route by interaction').first().json.payload.actions[0].value && !$json.decision && $json.stage === 'awaiting_decision' && !$json.legal_name_final_call_at && $json.legal_name_check !== 'complete' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a456152e-6079-5a8d-b31c-c4832b129466",
+      "name": "Ask Open Collective for the legal names now",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1792,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.opencollective.com/graphql/v2",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "ose-automation/1.0 (n8n; apply 6)"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: 'query($h: String, $s: String) { host(slug: $h) { legalName } account(slug: $s) { members(role: ADMIN, limit: 50) { nodes { account { legalName } } } } }', variables: { h: $json.host_slug, s: $json.slug } }) }}",
+        "options": {
+          "timeout": 1000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "kRobLK9PAZHBzHZb",
+          "name": "oc-host-admin"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "30922829-be56-5ca5-aba7-4b5c596df6a1",
+      "name": "Render the decision dialog",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        0
+      ],
+      "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// The dialog a reviewer edits before deciding. Everything it shows comes from the row,\n// never from the button, which carries the slug alone. A click by someone not in\n// SLACK_DECIDERS, or on an application that is no longer waiting for a decision, gets a\n// reply only the clicker sees, in the thread the button is in. Slack's response_url\n// cannot reach a thread and lands at the channel root, so the reply goes through\n// chat.postEphemeral with the clicked message's thread_ts instead.\n//\n// The email field starts from the same copy apply 1a and 1b send, from\n// automation/emails, which check 10 holds word for word. What the reviewer changes applies\n// to this application only. The subject is not editable and comes from the template.\n// A rejection starts from the same template apply 1a and 1b would pick: the no-response\n// one when the applicant was invited and never sent the form back, which is how an\n// escalated application usually ends, and decision-rejected otherwise.\nconst TEMPLATES = {\n  approved: `Subject: {{ collective_name }} is approved on Open Collective\n\nHi,\n\nWelcome on board! We have approved your application to {{ org_name }}.\n\nYou can find our hosting documentation here:\nhttps://www.opensourceeurope.org/docs/\n\nWe would also be happy to schedule a short onboarding call to get to know each other a\nlittle better and go through some practical details together. If that would be useful,\nplease feel free to select a time here:\nhttps://calendar.proton.me/bookings#kHiv_NWjo3Mzopa8aNdcHkOYyBE0G61L1lxyCdDIGHY=\n\nBest regards,\nThe OSE Team`,\n  rejected: `Subject: {{ collective_name }} — outcome of your application to {{ org_name }}\n\nHi,\n\nThank you for your application to be fiscally hosted by {{ org_name }}, and for taking the\ntime to share your project with us.\n\nAfter careful review, we have decided not to move forward with your application. Based on\nthe information provided, we do not think OSE is the right fiscal host for the\nproject at this stage.\n\nWe appreciate your interest and wish you all the best with the development of your\ninitiative.\n\nBest regards,\nThe OSE Team`,\n  rejected_no_response: `Subject: {{ collective_name }} — outcome of your application to {{ org_name }}\n\nHi,\n\nThank you for your application to be fiscally hosted by {{ org_name }}.\n\nWe followed up a few weeks ago with some additional questions, but have not received a\nresponse. Since we need this information in order to continue reviewing your application,\nwe will close your application for now.\n\nYou are welcome to get back in touch at any time if you would like to resume the process.\n\nWe wish you all the best with your project.\n\nBest regards,\nThe OSE Team`,\n};\nconst ORG_NAMES = { OSE: 'Open Source Europe' };\n// SLACK_DECIDERS lists the Slack user ids allowed to decide, comma separated. Unset or\n// empty means nobody: like DRY_RUN, a missing line in .env fails safe.\nconst DECIDERS = String($env.SLACK_DECIDERS || '').split(',').map((id) => id.trim()).filter(Boolean);\nconst payload = $('Route by interaction').first().json.payload;\nconst action = payload.actions[0];\nconst decision = action.action_id === 'ose_decide_approve' ? 'approved' : 'rejected';\nconst user = (payload.user || {}).id || '';\nconst row = $input.first().json || {};\nconst container = payload.container || {};\nconst clicked = payload.message || {};\nconst channel = String(container.channel_id || (payload.channel || {}).id || '');\n// The buttons sit in a reply, so the thread is the reply's parent. A reply without one\n// falls back to the channel, which is where response_url would have put it anyway.\nconst threadTs = String(clicked.thread_ts || container.thread_ts || '');\n\nconst refuse = (text) => [{ json: {\n  action: 'refuse',\n  message: Object.assign({ channel, user, text }, threadTs ? { thread_ts: threadTs } : {}),\n} }];\n\nif (!DECIDERS.includes(user)) {\n  return refuse(':no_entry: Only the people listed in SLACK_DECIDERS can approve or reject applications. Ask one of them to decide this one.');\n}\nif (!row.slug || row.slug !== action.value) {\n  return refuse(':warning: This application has no row in the pipeline\\'s table any more, so the buttons cannot decide it. Ask in the channel before deciding it another way.');\n}\n// A submitted form waits for a decision, and so does an application whose applicant went\n// silent, which apply 3 escalated with the same buttons.\nif (row.decision || !['awaiting_decision', 'escalated'].includes(row.stage)) {\n  return refuse(`:information_source: This application is not waiting for a decision any more. Its stage is ${row.stage || 'unknown'}.`);\n}\n\n// OSE approves only once every admin has a legal name on Open Collective. apply 3 checks\n// that after the form and records it on the row, and this gate reads the row, because\n// Slack gives the dialog three seconds to open. Confirm asks Open Collective again. After\n// apply 3's final call, or on an application escalated because the applicant went silent,\n// Approve works anyway, as a deliberate override the dialog warns about. Reject is never\n// held back.\nconst override = !!row.legal_name_final_call_at || row.stage === 'escalated';\nconst missingCount = Number(row.legal_names_missing) || 0;\nconst admins = missingCount === 1 ? '1 admin has' : `${missingCount} admins have`;\nif (decision === 'approved' && !override && row.legal_name_check !== 'complete') {\n  if (row.legal_name_check === 'missing') {\n    return refuse(`:no_entry: Approve is blocked: ${admins} no legal name on Open Collective yet, and the thread names them. The applicant gets reminders. Approve opens when every admin has one, or after the final call once the reminders run out.`);\n  }\n  if (row.legal_name_check === 'failed') {\n    return refuse(':no_entry: Approve is blocked: the last check of the admins\\' legal names on Open Collective failed, and the thread says why. The check runs again on its own, and Approve opens once it finds a legal name for every admin.');\n  }\n  return refuse(':hourglass_flowing_sand: Approve waits for the check of the admins\\' legal names on Open Collective, which runs within minutes of the form. Try again shortly.');\n}\nconst legalNameWarning = decision === 'approved' && row.legal_name_check !== 'complete'\n  ? (row.legal_name_check === 'missing'\n    ? `Warning: ${admins} no legal name on Open Collective. Approving now is an override.`\n    : 'Warning: the admins\\' legal names have not been confirmed on Open Collective. Approving now is an override.')\n  : '';\n\nconst raw = TEMPLATES[decision === 'rejected' && row.form_invited_at && !row.form_submitted_at\n  ? 'rejected_no_response' : decision];\nconst vars = { collective_name: row.collective_name, org_name: ORG_NAMES[row.org] || row.org };\nconst render = (tpl) => tpl.replace(/\\{\\{\\s*(\\w+)\\s*\\}\\}/g, (m, key) => String(vars[key] || ''));\nconst cut = raw.indexOf('\\n');\nconst subject = render(raw.slice('Subject: '.length, cut));\nconst body = render(raw.slice(cut).trimStart());\n// An application decided before its form invitation gets no closing email from apply 1a\n// or 1b, so the dialog says so instead of offering an email nobody would receive.\nconst invited = !!row.form_invited_at;\nconst verb = decision === 'approved' ? 'approve' : 'reject';\n\nconst blocks = [\n  { type: 'section', text: { type: 'plain_text', text: `You are about to ${verb} ${row.collective_name || row.slug} on Open Collective.` } },\n];\nif (legalNameWarning) blocks.push({ type: 'section', text: { type: 'plain_text', text: legalNameWarning } });\nif (invited) {\n  blocks.push({\n    type: 'input', block_id: 'ose_email',\n    label: { type: 'plain_text', text: 'Email to the applicant' },\n    hint: { type: 'plain_text', text: `Sent by n8n once Open Collective has the decision, with the subject \"${subject}\". Your edits apply to this application only.`.slice(0, 2000) },\n    element: { type: 'plain_text_input', action_id: 'value', multiline: true, initial_value: body, max_length: 2000 },\n  });\n} else {\n  blocks.push({ type: 'section', text: { type: 'plain_text', text: 'This applicant was never invited to the form, so no closing email will be sent. Open Collective sends its own notice.' } });\n}\nblocks.push({\n  type: 'input', block_id: 'ose_note', optional: true,\n  label: { type: 'plain_text', text: 'Private note on Open Collective' },\n  hint: { type: 'plain_text', text: 'Posted on the application for host admins only. The applicant never sees it.' },\n  element: { type: 'plain_text_input', action_id: 'value', multiline: true, max_length: 500 },\n});\n\nconst view = {\n  type: 'modal',\n  callback_id: 'ose_decision_edit',\n  title: { type: 'plain_text', text: decision === 'approved' ? 'Approve application' : 'Reject application' },\n  submit: { type: 'plain_text', text: 'Continue' },\n  close: { type: 'plain_text', text: 'Cancel' },\n  private_metadata: JSON.stringify({ slug: row.slug, decision }),\n  blocks,\n};\nreturn [{ json: { action: 'open', body: { trigger_id: payload.trigger_id, view } } }];\n"
+        "jsCode": "// The dialog a reviewer edits before deciding. Everything it shows comes from the row,\n// never from the button, which carries the slug alone. A click by someone not in\n// SLACK_DECIDERS, or on an application that is no longer waiting for a decision, gets a\n// reply only the clicker sees, in the thread the button is in. Slack's response_url\n// cannot reach a thread and lands at the channel root, so the reply goes through\n// chat.postEphemeral with the clicked message's thread_ts instead.\n//\n// The email field starts from the same copy apply 1a and 1b send, from\n// automation/emails, which check 10 holds word for word. What the reviewer changes applies\n// to this application only. The subject is not editable and comes from the template.\n// A rejection starts from the same template apply 1a and 1b would pick: the no-response\n// one when the applicant was invited and never sent the form back, which is how an\n// escalated application usually ends, and decision-rejected otherwise.\nconst TEMPLATES = {\n  approved: `Subject: {{ collective_name }} is approved on Open Collective\n\nHi,\n\nWelcome on board! We have approved your application to {{ org_name }}.\n\nYou can find our hosting documentation here:\nhttps://www.opensourceeurope.org/docs/\n\nWe would also be happy to schedule a short onboarding call to get to know each other a\nlittle better and go through some practical details together. If that would be useful,\nplease feel free to select a time here:\nhttps://calendar.proton.me/bookings#kHiv_NWjo3Mzopa8aNdcHkOYyBE0G61L1lxyCdDIGHY=\n\nBest regards,\nThe OSE Team`,\n  rejected: `Subject: {{ collective_name }} — outcome of your application to {{ org_name }}\n\nHi,\n\nThank you for your application to be fiscally hosted by {{ org_name }}, and for taking the\ntime to share your project with us.\n\nAfter careful review, we have decided not to move forward with your application. Based on\nthe information provided, we do not think OSE is the right fiscal host for the\nproject at this stage.\n\nWe appreciate your interest and wish you all the best with the development of your\ninitiative.\n\nBest regards,\nThe OSE Team`,\n  rejected_no_response: `Subject: {{ collective_name }} — outcome of your application to {{ org_name }}\n\nHi,\n\nThank you for your application to be fiscally hosted by {{ org_name }}.\n\nWe followed up a few weeks ago with some additional questions, but have not received a\nresponse. Since we need this information in order to continue reviewing your application,\nwe will close your application for now.\n\nYou are welcome to get back in touch at any time if you would like to resume the process.\n\nWe wish you all the best with your project.\n\nBest regards,\nThe OSE Team`,\n};\nconst ORG_NAMES = { OSE: 'Open Source Europe' };\n// SLACK_DECIDERS lists the Slack user ids allowed to decide, comma separated. Unset or\n// empty means nobody: like DRY_RUN, a missing line in .env fails safe.\nconst DECIDERS = String($env.SLACK_DECIDERS || '').split(',').map((id) => id.trim()).filter(Boolean);\nconst payload = $('Route by interaction').first().json.payload;\nconst action = payload.actions[0];\nconst decision = action.action_id === 'ose_decide_approve' ? 'approved' : 'rejected';\nconst user = (payload.user || {}).id || '';\nconst row = $('Read the clicked application').first().json || {};\nconst container = payload.container || {};\nconst clicked = payload.message || {};\nconst channel = String(container.channel_id || (payload.channel || {}).id || '');\n// The buttons sit in a reply, so the thread is the reply's parent. A reply without one\n// falls back to the channel, which is where response_url would have put it anyway.\nconst threadTs = String(clicked.thread_ts || container.thread_ts || '');\n\nconst refuse = (text) => [{ json: {\n  action: 'refuse',\n  message: Object.assign({ channel, user, text }, threadTs ? { thread_ts: threadTs } : {}),\n} }];\n\nif (!DECIDERS.includes(user)) {\n  return refuse(':no_entry: Only the people listed in SLACK_DECIDERS can approve or reject applications. Ask one of them to decide this one.');\n}\nif (!row.slug || row.slug !== action.value) {\n  return refuse(':warning: This application has no row in the pipeline\\'s table any more, so the buttons cannot decide it. Ask in the channel before deciding it another way.');\n}\n// A submitted form waits for a decision, and so does an application whose applicant went\n// silent, which apply 3 escalated with the same buttons.\nif (row.decision || !['awaiting_decision', 'escalated'].includes(row.stage)) {\n  return refuse(`:information_source: This application is not waiting for a decision any more. Its stage is ${row.stage || 'unknown'}.`);\n}\n\n// OSE approves only once every admin has a legal name on Open Collective. apply 3 checks\n// that after the form and records it on the row, at most every LEGAL_NAME_CHECK_MINUTES.\n// When the row does not say complete, Open Collective was just asked again, so a name the\n// applicant added since apply 3's last check opens Approve at once. Slack gives the dialog\n// three seconds to open, so that ask has a short timeout, and an answer that cannot tell\n// leaves the row's verdict in place. Only counts leave this node, never a legal name. The\n// row is not updated here: apply 3 records the change and says so in the thread. Confirm\n// asks Open Collective once more. After apply 3's final call, or on an application\n// escalated because the applicant went silent, Approve works anyway, as a deliberate\n// override the dialog warns about. Reject is never held back.\nconst ASK = 'Ask Open Collective for the legal names now';\nlet live = null;\nif ($(ASK).isExecuted) {\n  const answer = $(ASK).first().json || {};\n  const data = answer.data || {};\n  const admins = ((((data.account || {}).members || {}).nodes) || []).map((m) => m && m.account).filter(Boolean);\n  if (answer.error || Array.isArray(answer.errors)) live = { failed: true };\n  else if (!String((data.host || {}).legalName || '').trim()) live = { failed: true, scope: true };\n  else if (!admins.length) live = { failed: true };\n  else live = { missing: admins.filter((a) => !String(a.legalName || '').trim()).length };\n}\nconst known = live && !live.failed;\nconst check = known ? (live.missing ? 'missing' : 'complete') : row.legal_name_check;\nconst override = !!row.legal_name_final_call_at || row.stage === 'escalated';\nconst missingCount = known ? live.missing : (Number(row.legal_names_missing) || 0);\nconst admins = missingCount === 1 ? '1 admin has' : `${missingCount} admins have`;\nif (decision === 'approved' && !override && check !== 'complete') {\n  // A token without the account scope reads no legal name at all, so pressing again\n  // cannot help, and the clicker hears who can fix it.\n  const retry = !(live && live.failed) ? ''\n    : live.scope\n      ? ' Open Collective was asked again just now, but the token cannot read legal names, so ask whoever runs the pipeline to give it the account scope.'\n      : ' Open Collective was asked again just now and could not tell, so press Approve again in a minute.';\n  if (check === 'missing') {\n    return refuse(known\n      ? `:no_entry: Approve is blocked: Open Collective says ${admins} no legal name yet. The applicant gets reminders. Approve opens as soon as every admin has one, or after the final call once the reminders run out.`\n      : `:no_entry: Approve is blocked: at the last check, ${admins} no legal name on Open Collective, and the thread names them.${retry} The applicant gets reminders. Approve opens when every admin has one, or after the final call once the reminders run out.`);\n  }\n  if (check === 'failed') {\n    return refuse(`:no_entry: Approve is blocked: the last check of the admins' legal names on Open Collective failed, and the thread says why.${retry} The check also runs again on its own, and Approve opens once it finds a legal name for every admin.`);\n  }\n  return refuse(`:hourglass_flowing_sand: Approve waits for the check of the admins' legal names on Open Collective, which runs within minutes of the form.${retry || ' Try again shortly.'}`);\n}\nconst legalNameWarning = decision === 'approved' && check !== 'complete'\n  ? (check === 'missing'\n    ? `Warning: ${admins} no legal name on Open Collective. Approving now is an override.`\n    : 'Warning: the admins\\' legal names have not been confirmed on Open Collective. Approving now is an override.')\n  : '';\n\nconst raw = TEMPLATES[decision === 'rejected' && row.form_invited_at && !row.form_submitted_at\n  ? 'rejected_no_response' : decision];\nconst vars = { collective_name: row.collective_name, org_name: ORG_NAMES[row.org] || row.org };\nconst render = (tpl) => tpl.replace(/\\{\\{\\s*(\\w+)\\s*\\}\\}/g, (m, key) => String(vars[key] || ''));\nconst cut = raw.indexOf('\\n');\nconst subject = render(raw.slice('Subject: '.length, cut));\nconst body = render(raw.slice(cut).trimStart());\n// An application decided before its form invitation gets no closing email from apply 1a\n// or 1b, so the dialog says so instead of offering an email nobody would receive.\nconst invited = !!row.form_invited_at;\nconst verb = decision === 'approved' ? 'approve' : 'reject';\n\nconst blocks = [\n  { type: 'section', text: { type: 'plain_text', text: `You are about to ${verb} ${row.collective_name || row.slug} on Open Collective.` } },\n];\nif (legalNameWarning) blocks.push({ type: 'section', text: { type: 'plain_text', text: legalNameWarning } });\nif (invited) {\n  blocks.push({\n    type: 'input', block_id: 'ose_email',\n    label: { type: 'plain_text', text: 'Email to the applicant' },\n    hint: { type: 'plain_text', text: `Sent by n8n once Open Collective has the decision, with the subject \"${subject}\". Your edits apply to this application only.`.slice(0, 2000) },\n    element: { type: 'plain_text_input', action_id: 'value', multiline: true, initial_value: body, max_length: 2000 },\n  });\n} else {\n  blocks.push({ type: 'section', text: { type: 'plain_text', text: 'This applicant was never invited to the form, so no closing email will be sent. Open Collective sends its own notice.' } });\n}\nblocks.push({\n  type: 'input', block_id: 'ose_note', optional: true,\n  label: { type: 'plain_text', text: 'Private note on Open Collective' },\n  hint: { type: 'plain_text', text: 'Posted on the application for host admins only. The applicant never sees it.' },\n  element: { type: 'plain_text_input', action_id: 'value', multiline: true, max_length: 500 },\n});\n\nconst view = {\n  type: 'modal',\n  callback_id: 'ose_decision_edit',\n  title: { type: 'plain_text', text: decision === 'approved' ? 'Approve application' : 'Reject application' },\n  submit: { type: 'plain_text', text: 'Continue' },\n  close: { type: 'plain_text', text: 'Cancel' },\n  private_metadata: JSON.stringify({ slug: row.slug, decision }),\n  blocks,\n};\nreturn [{ json: { action: 'open', body: { trigger_id: payload.trigger_id, view } } }];\n"
       }
     },
     {
@@ -288,7 +360,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1792,
+        2240,
         0
       ],
       "parameters": {
@@ -322,7 +394,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        2016,
+        2464,
         -100
       ],
       "parameters": {
@@ -348,7 +420,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2240,
+        2688,
         -100
       ],
       "parameters": {
@@ -362,7 +434,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        2016,
+        2464,
         100
       ],
       "parameters": {
@@ -1076,7 +1148,7 @@
       "main": [
         [
           {
-            "node": "Render the decision dialog",
+            "node": "Check the legal names now?",
             "type": "main",
             "index": 0
           }
@@ -1379,6 +1451,35 @@
         [
           {
             "node": "Reply with the Slack decision in thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check the legal names now?": {
+      "main": [
+        [
+          {
+            "node": "Ask Open Collective for the legal names now",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Render the decision dialog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Open Collective for the legal names now": {
+      "main": [
+        [
+          {
+            "node": "Render the decision dialog",
             "type": "main",
             "index": 0
           }
