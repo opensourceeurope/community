@@ -328,6 +328,11 @@ The following rules are specific to OSE and add to that skill:
   thread, and keeps Approve blocked, so an error fails safe. apply 6's check on
   the Approve click falls back to the row's verdict and tells the clicker, so an
   error there fails safe too.
+- Read an admin's legal name on the admin's own account, named at the top of
+  the query as `account(slug: <admin>) { legalName }`. Open Collective grants
+  the host the right to see an applicant's private profile only there. Through
+  `members { account { legalName } }` the API answers null whether the name is
+  set or not, which looks exactly like a missing name.
 - An outcome the applicant did not ask for tells them nothing. `approved`
   and `rejected` email the applicant, who is owed the answer, but only once the
   pipeline has invited them to the form. A decision that lands before the
