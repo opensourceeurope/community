@@ -1062,7 +1062,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ (() => { const row = $('Claim the row for the legal name check').all()[$itemIndex].json; const members = (((($json.data || {}).account || {}).members || {}).nodes || []).map((m) => m && m.account).filter(Boolean); const slugs = members.map((a) => a.slug).filter((s) => typeof s === 'string' && s !== ''); const variables = { h: row.host_slug }; const declared = ['$h:String']; const fields = ['host: account(slug:$h){ legalName }']; slugs.forEach((s, i) => { variables['a' + i] = s; declared.push('$a' + i + ':String'); fields.push('a' + i + ': account(slug:$a' + i + '){ slug legalName }'); }); return JSON.stringify({ query: 'query(' + declared.join(',') + '){ ' + fields.join(' ') + ' }', variables: variables }); })() }}",
+        "jsonBody": "={{ (() => { const row = $('Claim the row for the legal name check').all()[$itemIndex].json; const members = (((($json.data || {}).account || {}).members || {}).nodes || []).map((m) => m && m.account).filter(Boolean); const slugs = members.map((a) => a.slug).filter((s) => typeof s === 'string' && s !== ''); const variables = { h: row.host_slug }; const declared = ['$h:String']; const fields = ['host: account(slug:$h){ legalName }']; slugs.forEach((s, i) => { variables['a' + i] = s; declared.push('$a' + i + ':String'); fields.push('a' + i + ': account(slug:$a' + i + ', throwIfMissing:false){ slug legalName }'); }); return JSON.stringify({ query: 'query(' + declared.join(',') + '){ ' + fields.join(' ') + ' }', variables: variables }); })() }}",
         "options": {
           "timeout": 10000
         }
