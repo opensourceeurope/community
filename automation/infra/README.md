@@ -2350,6 +2350,20 @@ node builds the message, and a Slack node posts it. The alert names the
 workflow that failed, the node inside it that threw, and the error text, then
 links to both the failed execution and the editor.
 
+A workflow that keeps failing posts in the channel once. Each later failure of
+the same workflow within 15 minutes of its previous alert replies in that
+alert's thread, and each reply moves the 15 minutes on, so an outage that fails
+every five minutes stays in one thread however long it lasts. apply 1b, which
+retries a failed run every five minutes, is the case this is for. A reply in a
+thread does not show in the channel, and the handler never hears of a
+recovery, which is why the window is short: a workflow that recovered and
+failed again later alerts in the channel, and one failing once an hour alerts
+there each time. Do not delete an alert while its workflow is still failing,
+because the replies go to its thread. The handler keeps one thread per workflow in
+its static data, written by `Remember the alert thread` after the post.
+`automation/test/failure-alert-thread.py` runs both nodes in the production
+image and checks where each alert goes.
+
 Slack messages are internal and carry no applicant address, so the handler
 ignores `DRY_RUN` and posts during a dry run as well. It posts to
 `SLACK_CHANNEL`, the same channel the application threads use.
@@ -2398,8 +2412,10 @@ Execution: https://automation.opensourceeurope.org/workflow/{WORKFLOW_ID}/execut
 ```
 
 Slack shows both times in each reader's own timezone. One recovery closes every
-failure before it, so an outage that failed five hourly runs posts five alerts
-and one recovery. A workflow that fails, works and fails again between two
+failure before it, so an outage that failed five runs posts five alerts
+and one recovery. apply 1b retries a failed run every five minutes, so an hour
+of Open Collective outage posts one alert in the channel, a reply in its
+thread for each failed retry, and one recovery in the channel. A workflow that fails, works and fails again between two
 checks posts no recovery, since the newer alert is the one that holds.
 
 A test run from the editor counts neither way, the same as for the handler. A

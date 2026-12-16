@@ -136,7 +136,7 @@ The following table lists each workflow:
 | Workflow on the instance | Export | Trigger | What it does |
 |---|---|---|---|
 | `apply 1a — intake` | `oc-events-intake.json` | `POST /webhook/oc-events` | A `collective.apply` event carries no application, so new applications are read from the API. An approve or reject event names the Collective, so only that application is checked. One API call confirms the decision before anything is recorded. The webhook has no authentication, which is why the payload alone is never trusted. A new application gets a row. An approve or reject decision gets recorded, and the applicant gets the closing email. |
-| `apply 1b — catch-up` | `intake-sweep.json` | `SWEEP_CRON` | Fetches applications and decisions the webhook missed, and withdrawals, for which Open Collective sends no webhook. |
+| `apply 1b — catch-up` | `intake-sweep.json` | `SWEEP_CRON`, and every five minutes after a failed run until a run succeeds | Fetches applications and decisions the webhook missed, and withdrawals, for which Open Collective sends no webhook. |
 | `apply 2 — AI review` | `review.json` | A direct call from apply 1a or 1b, and `SWEEP_CRON` as the catch-up | Writes an advisory verdict on every row at stage `applied`, and posts it in the application's Slack thread. The Collective's admins and their public profile links follow it. |
 | `apply 3 — follow-up` | `followup.json` | `FOLLOWUP_CRON`, every five minutes, for all three branches, and a direct call from apply 2 | Sends the form invitation for every reviewed row still pending on Open Collective. When a decision got there first, it posts in the thread instead. The verdict picks the email. The email asks for legal names now when an admin has none on Open Collective. After the form, it checks every admin's legal name on Open Collective again, at most every `LEGAL_NAME_CHECK_MINUTES`, and replies in the thread when the answer changes. While a name is missing it emails the applicant up to `LEGAL_NAME_REMINDERS` legal name reminders, then posts a final call with the Approve and Reject buttons. A Collective with a single admin hears that a second admin is needed before an admin invoices paid work. It also sends the one reminder and the Slack escalation, both derived from timestamps. The escalation carries the Approve and Reject buttons, so a person can close a silent application from the thread. |
 | `apply 4 — application form` | `form-ose.json` | `/form/apply-ose` | The step 2 form. Page 1 checks the state table and asks what the applicant is. The answer sets whether page 2 asks about a repository or about a community. Page 1 also tells the applicant what is automated, and where a Mistral model on Scaleway reads the application and what it writes. It says that a person makes every decision. It says that the answers are kept on the Open Collective application, where only OSE's admins and the Collective's own admins can read them. It links to this code and the AI policy. Page 3 asks whether the project is already a legal entity. The answer sets whether page 4 opens by asking what kind and where. After page 4, a page built from the Collective's admin list asks whether every admin is at least 18 and where each one lives. Page 5 also asks, optionally, for a second admin's name and email. Page 6 shows the whole application back for correction and ends with an optional question about the form itself. Answers persist after every page, and a submission puts them in the application's Slack thread. |
@@ -195,6 +195,21 @@ pipeline. The catch-up asks the Open Collective API for pending applications.
 It also asks for the current status of every application still open in the
 data table, and processes anything the webhook missed. A lost event then means
 the applicant hears from OSE one sweep later, not never.
+
+A catch-up that fails, such as on an Open Collective outage, does not wait for
+the next hourly run. A second schedule ticks every five minutes, at 5 to 55
+past the hour, and runs the sweep only when no sweep has succeeded within the
+last hour. The workflow remembers the last success in its static data. `Mark
+the sweep finished` records it, and it is the lowest branch: n8n runs sibling
+branches top to bottom, so it runs only after everything above it worked. Keep
+it the lowest when you add a branch. A run n8n kills partway, on a restart,
+records nothing, so it is retried like a failed one.
+`automation/test/sweep-retry.py` runs the three nodes in the production image
+and fails if the order or the saved state breaks. A failing run gives up on
+Open Collective after its retries, about two minutes at most, so it ends
+before the next tick. The retry assumes the hourly `SWEEP_CRON` of production.
+With a shorter testing value, both schedules can start a sweep in the same
+minute while a failure is open.
 Caddy's access log of `/webhook/*` shows whether a missed event ever reached
 the box. See "Day to day" in [`infra/README.md`](infra/README.md).
 
