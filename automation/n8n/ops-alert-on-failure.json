@@ -22,7 +22,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "// n8n runs this workflow whenever a workflow that names it as its error workflow stops on\n// an unhandled error. The payload carries the failure context but not the input data that\n// caused it, so the alert links back to the execution instead of quoting the row.\n//\n// The error message is upstream text: an Open Collective or Slack API response, or a Code\n// node throw that embeds one. It reaches the reviewers' channel verbatim, so <!channel> or\n// a masked link inside it would be honoured by Slack. Escape the three characters Slack\n// treats as control characters, & first so the other two are not escaped twice. Same\n// treatment as the application messages, for the same reason.\nconst escapeSlack = (value) => String(value)\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\n\nconst channel = $env.SLACK_CHANNEL || '';\nif (!channel) throw new Error('failure alert: SLACK_CHANNEL is empty');\n\n// Every field is read defensively. A trigger-level failure produces no lastNodeExecuted,\n// and a crash between nodes can leave error empty, so a missing field must drop its line\n// rather than put the string \"undefined\" in front of a reviewer.\nreturn $input.all().map((item) => {\n  const execution = item.json.execution || {};\n  const workflow = item.json.workflow || {};\n  const error = execution.error || {};\n  const editorUrl = execution.url ? execution.url.split('/executions/')[0] : '';\n  const text = [\n    `:rotating_light: *${escapeSlack(workflow.name || 'unknown workflow')}* failed`,\n    execution.lastNodeExecuted ? `Failed node: \\`${escapeSlack(execution.lastNodeExecuted)}\\`` : null,\n    error.message ? `Error: ${escapeSlack(error.message)}` : null,\n    execution.url ? `Execution: ${execution.url}` : null,\n    editorUrl ? `Editor: ${editorUrl}` : null,\n  ].filter(Boolean).join('\\n');\n  return { json: { channel, text } };\n});"
+        "jsCode": "// n8n runs this workflow whenever a workflow that names it as its error workflow stops on\n// an unhandled error. The payload carries the failure context but not the input data that\n// caused it, so the alert links back to the execution instead of quoting the row.\n//\n// The error message is upstream text: an Open Collective or Slack API response, or a Code\n// node throw that embeds one. It reaches the reviewers' channel verbatim, so <!channel> or\n// a masked link inside it would be honoured by Slack. Escape the three characters Slack\n// treats as control characters, & first so the other two are not escaped twice. Same\n// treatment as the application messages, for the same reason.\nconst escapeSlack = (value) => String(value)\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\n\nconst channel = $env.SLACK_CHANNEL || '';\nif (!channel) throw new Error('failure alert: SLACK_CHANNEL is empty');\n\n// A workflow that keeps failing, such as apply 1b retrying every five minutes through an\n// Open Collective outage, would fill the channel with one alert per run. The first\n// failure posts in the channel. A later failure of the same workflow, within an hour of\n// its previous alert, replies in that alert's thread instead. Remember the alert thread,\n// after the post, keeps one thread per workflow in this workflow's static data, and\n// each reply moves the hour on, so an outage stays in one thread however long it lasts.\nconst THREAD_FOR_MS = 60 * 60 * 1000;\nconst threads = $getWorkflowStaticData('global').threads || {};\n\n// Every field is read defensively. A trigger-level failure produces no lastNodeExecuted,\n// and a crash between nodes can leave error empty, so a missing field must drop its line\n// rather than put the string \"undefined\" in front of a reviewer.\nreturn $input.all().map((item) => {\n  const execution = item.json.execution || {};\n  const workflow = item.json.workflow || {};\n  const error = execution.error || {};\n  const editorUrl = execution.url ? execution.url.split('/executions/')[0] : '';\n  const text = [\n    `:rotating_light: *${escapeSlack(workflow.name || 'unknown workflow')}* failed`,\n    execution.lastNodeExecuted ? `Failed node: \\`${escapeSlack(execution.lastNodeExecuted)}\\`` : null,\n    error.message ? `Error: ${escapeSlack(error.message)}` : null,\n    execution.url ? `Execution: ${execution.url}` : null,\n    editorUrl ? `Editor: ${editorUrl}` : null,\n  ].filter(Boolean).join('\\n');\n  const key = workflow.id || workflow.name || 'unknown';\n  const open = threads[key];\n  const inThread = Boolean(open && open.ts && open.channel\n    && Date.now() - Date.parse(open.lastAt || '') < THREAD_FOR_MS);\n  return { json: {\n    channel: inThread ? open.channel : channel,\n    text,\n    thread_ts: inThread ? open.ts : '',\n    workflow_key: key,\n  } };\n});"
       }
     },
     {
@@ -45,7 +45,12 @@
         },
         "text": "={{ $json.text }}",
         "otherOptions": {
-          "includeLinkToWorkflow": false
+          "includeLinkToWorkflow": false,
+          "thread_ts": {
+            "replyValues": {
+              "thread_ts": "={{ $json.thread_ts }}"
+            }
+          }
         }
       },
       "credentials": {
@@ -55,6 +60,20 @@
         }
       },
       "webhookId": "8f8694bb-0eae-4638-bf60-147eae695d20"
+    },
+    {
+      "id": "0b6d426c-e653-4c93-a5a0-0c9b648bc404",
+      "name": "Remember the alert thread",
+      "notes": "Stores the thread of each workflow's first alert, so its next failures within the hour reply there instead of posting in the channel.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Keeps, per failing workflow, the alert thread its later failures reply in: the\n// channel id and ts Slack returned for the first alert, and when the workflow last\n// alerted. Render failure alert reads it. An empty thread_ts there means this post\n// started a thread, so its own ts becomes the thread. Threads idle for a day are\n// dropped, so the store stays small.\nconst DROP_AFTER_MS = 24 * 60 * 60 * 1000;\nconst state = $getWorkflowStaticData('global');\nconst threads = state.threads || {};\nconst rendered = $('Render failure alert').all();\nconst now = new Date();\n$input.all().forEach((item, index) => {\n  const alert = rendered[index] ? rendered[index].json : null;\n  const posted = item.json || {};\n  const ts = alert && (alert.thread_ts || (posted.message && posted.message.ts));\n  const channel = alert && (alert.thread_ts ? alert.channel : posted.channel);\n  if (alert && ts && channel) {\n    threads[alert.workflow_key] = { ts, channel, lastAt: now.toISOString() };\n  }\n});\nfor (const key of Object.keys(threads)) {\n  if (now.getTime() - Date.parse(threads[key].lastAt || '') > DROP_AFTER_MS) delete threads[key];\n}\nstate.threads = threads;\nreturn $input.all();"
+      }
     }
   ],
   "connections": {
@@ -74,6 +93,17 @@
         [
           {
             "node": "Post failure alert to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post failure alert to Slack": {
+      "main": [
+        [
+          {
+            "node": "Remember the alert thread",
             "type": "main",
             "index": 0
           }
