@@ -423,7 +423,7 @@
         },
         {
           "slug": "new-arrival",
-          "collective_name": "New Arrival",
+          "collective_name": "new-arrival.io",
           "stage": "applied",
           "applied_at": "2026-11-03T10:00:00.000Z",
           "slack_channel_id": "C0SAMPLE",
