@@ -4,7 +4,7 @@
     {
       "id": "a1b2c3d4-e5f6-4a7b-8c9d-1e2f3a4b5c6d",
       "name": "Sweep schedule",
-      "notes": "Cadence comes from SWEEP_CRON (daily in production). The sweep is the backstop for missed or failed webhook deliveries: it re-syncs pending applications and re-checks decisions. Everything it does is idempotent, so overlapping with the webhook is safe.",
+      "notes": "Runs on FOLLOWUP_CRON, every 5 minutes when unset, the same schedule as apply 3, and not on the hourly SWEEP_CRON apply 2 uses. The sweep is the backstop for missed or failed webhook deliveries: it re-syncs pending applications and re-checks decisions. When a run fails on an Open Collective outage, the next one comes 5 minutes later rather than an hour, and the recovery message follows it. Everything it does is idempotent, so overlapping with the webhook is safe. Both Open Collective calls time out after 30 seconds, so even a run that retries both three times ends well inside the 5 minutes and never overlaps the next one, which could send a closing email twice.",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.4,
       "position": [
@@ -16,7 +16,7 @@
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "={{ $env.SWEEP_CRON }}"
+              "expression": "={{ $env.FOLLOWUP_CRON || '*/5 * * * *' }}"
             }
           ]
         }
@@ -65,7 +65,9 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ query: 'query($h:String){host(slug:$h){slug hostApplications(limit:50,status:PENDING,orderBy:{field:CREATED_AT,direction:DESC}){totalCount nodes{createdAt message customData account{slug name description longDescription socialLinks{type url} members(role:ADMIN,limit:10){nodes{account{slug name description createdAt socialLinks{type url} ... on Individual{email company memberOf(role:ADMIN,accountType:[COLLECTIVE],limit:20){totalCount nodes{account{slug} } } } } } } } } } } }', variables: { h: $json.host_slug } }) }}",
-        "options": {}
+        "options": {
+          "timeout": 30000
+        }
       },
       "credentials": {
         "httpHeaderAuth": {
@@ -242,7 +244,9 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ query: 'query($s:String,$h:String,$q:String){account(slug:$s){slug ... on AccountWithHost{isApproved approvedAt host{slug} } } host(slug:$h){hostApplications(status:REJECTED,searchTerm:$q,limit:20,offset:0,orderBy:{field:CREATED_AT,direction:DESC}){nodes{status createdAt account{slug} } } } }', variables: { s: $json.slug, h: $json.host_slug, q: '@' + $json.slug } }) }}",
-        "options": {}
+        "options": {
+          "timeout": 30000
+        }
       },
       "credentials": {
         "httpHeaderAuth": {

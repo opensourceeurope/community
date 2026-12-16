@@ -2398,7 +2398,7 @@ Execution: https://automation.opensourceeurope.org/workflow/{WORKFLOW_ID}/execut
 ```
 
 Slack shows both times in each reader's own timezone. One recovery closes every
-failure before it, so an outage that failed five hourly runs posts five alerts
+failure before it, so an outage that failed five runs posts five alerts
 and one recovery. A workflow that fails, works and fails again between two
 checks posts no recovery, since the newer alert is the one that holds.
 

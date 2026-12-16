@@ -136,7 +136,7 @@ The following table lists each workflow:
 | Workflow on the instance | Export | Trigger | What it does |
 |---|---|---|---|
 | `apply 1a — intake` | `oc-events-intake.json` | `POST /webhook/oc-events` | A `collective.apply` event carries no application, so new applications are read from the API. An approve or reject event names the Collective, so only that application is checked. One API call confirms the decision before anything is recorded. The webhook has no authentication, which is why the payload alone is never trusted. A new application gets a row. An approve or reject decision gets recorded, and the applicant gets the closing email. |
-| `apply 1b — catch-up` | `intake-sweep.json` | `SWEEP_CRON` | Fetches applications and decisions the webhook missed, and withdrawals, for which Open Collective sends no webhook. |
+| `apply 1b — catch-up` | `intake-sweep.json` | `FOLLOWUP_CRON`, every five minutes, so a run that fails on an Open Collective outage is retried five minutes later | Fetches applications and decisions the webhook missed, and withdrawals, for which Open Collective sends no webhook. |
 | `apply 2 — AI review` | `review.json` | A direct call from apply 1a or 1b, and `SWEEP_CRON` as the catch-up | Writes an advisory verdict on every row at stage `applied`, and posts it in the application's Slack thread. The Collective's admins and their public profile links follow it. |
 | `apply 3 — follow-up` | `followup.json` | `FOLLOWUP_CRON`, every five minutes, for all three branches, and a direct call from apply 2 | Sends the form invitation for every reviewed row still pending on Open Collective. When a decision got there first, it posts in the thread instead. The verdict picks the email. The email asks for legal names now when an admin has none on Open Collective. After the form, it checks every admin's legal name on Open Collective again, at most every `LEGAL_NAME_CHECK_MINUTES`, and replies in the thread when the answer changes. While a name is missing it emails the applicant up to `LEGAL_NAME_REMINDERS` legal name reminders, then posts a final call with the Approve and Reject buttons. A Collective with a single admin hears that a second admin is needed before an admin invoices paid work. It also sends the one reminder and the Slack escalation, both derived from timestamps. The escalation carries the Approve and Reject buttons, so a person can close a silent application from the thread. |
 | `apply 4 — application form` | `form-ose.json` | `/form/apply-ose` | The step 2 form. Page 1 checks the state table and asks what the applicant is. The answer sets whether page 2 asks about a repository or about a community. Page 1 also tells the applicant what is automated, and where a Mistral model on Scaleway reads the application and what it writes. It says that a person makes every decision. It says that the answers are kept on the Open Collective application, where only OSE's admins and the Collective's own admins can read them. It links to this code and the AI policy. Page 3 asks whether the project is already a legal entity. The answer sets whether page 4 opens by asking what kind and where. After page 4, a page built from the Collective's admin list asks whether every admin is at least 18 and where each one lives. Page 5 also asks, optionally, for a second admin's name and email. Page 6 shows the whole application back for correction and ends with an optional question about the form itself. Answers persist after every page, and a submission puts them in the application's Slack thread. |
@@ -173,8 +173,12 @@ invitation is the one stage that waits on purpose. apply 3 holds it until the
 application is `INVITE_AFTER_MINUTES` old, `5` when unset, so a decision made
 straight after applying lands first. The call from apply 2 always arrives
 inside that wait, so apply 3's own schedule, `FOLLOWUP_CRON`, sends the
-invitation. That schedule runs every five minutes, not hourly like the other
-sweeps, so an applicant gets the form five to ten minutes after applying.
+invitation. That schedule runs every five minutes, not hourly like
+`SWEEP_CRON`, so an applicant gets the form five to ten minutes after applying.
+apply 1b runs on it too, so a catch-up that fails on an Open Collective outage
+tries again five minutes later. Both of its Open Collective calls time out
+after 30 seconds, which ends even a run that retries them well inside those
+five minutes, so two runs never overlap and send one closing email twice.
 
 The schedules make the direct hand-offs safe. Every stage keeps the cron it always had
 and still selects the rows its own stage owns. A hand-off that never lands
@@ -182,8 +186,8 @@ costs one sweep interval and nothing more. No stage waits for the stage it
 started, and a hand-off that fails is not an error for the caller.
 
 Sweeps that land together are also why every stage claims its row before
-working on it. Three schedules on one cron means three runs over the same rows
-at the same moment, which is how one application got two summaries in its
+working on it. Several schedules on one cron means several runs over the same
+rows at the same moment, which is how one application got two summaries in its
 thread. A stage now stamps its claim column with a conditional update that only
 one run can win, and the runs that lose skip the row in silence. See "The claim
 columns" in [`docs/data-tables.md`](docs/data-tables.md).
