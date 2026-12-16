@@ -30,6 +30,11 @@ jobs:
       - name: Run the admin nodes in n8n
         run: python3 automation/test/admin-details.py
 
+      # Runs apply 6's Confirm path with the committed wiring, so a node that reads
+      # another by name and gets the wrong branch fails here, not on a real decision.
+      - name: Run the Slack decision path in n8n
+        run: python3 automation/test/slack-decision.py
+
       # Fails when a node that builds a Slack message or an email throws on its sample,
       # posts nothing for it, or has no sample in
       # automation/test/fixtures/message-preview.json, so the preview keeps covering
