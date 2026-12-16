@@ -3,14 +3,18 @@
 
 apply 1b runs hourly. When a run fails, a five-minute tick runs it again, and keeps
 doing so until a run succeeds. Three Code nodes carry that: Mark the sweep started
-sets lastRunOk to false in the workflow's static data, Mark the sweep finished sets
-it back to true from the lowest branch, which n8n runs last, and Retry only after a
-failed run lets a tick through only while lastRunOk is false.
+notes the start time, Mark the sweep finished records it as lastOkStartedAt from the
+lowest branch, which n8n runs last, and Retry only after a failed run lets a tick
+through only when no sweep has succeeded within the last hour.
 
-Two things only a real n8n can show. Static data must be saved for a failed run as
-well as a successful one, from a Code node that runs in the task runner. And the
-lowest branch must run after the branches above it, and not at all once one of them
-throws. Plain node can show neither.
+Two things only a real n8n can show. Static data must be saved from a Code node
+that runs in the task runner, and a failed run must leave the last success alone.
+And the lowest branch must run after the branches above it, and not at all once one
+of them throws. Plain node can show neither.
+
+A run that n8n kills partway saves no static data at all, so it leaves the store as
+the last success left it. The case seeded with a success two hours old is that run,
+as well as a failed one.
 
 The three node bodies are read out of automation/n8n/intake-sweep.json, so the test
 exercises what is committed. A stand-in node in the top branch throws when the
@@ -132,44 +136,53 @@ def execute(workdir, fail):
             ran = set(execution.get("data", {}).get("resultData", {}).get("runData", {}))
         except ValueError:
             pass
-    return ran, (static.get("global") or {}).get("lastRunOk")
+    return ran, (static.get("global") or {}).get("lastOkStartedAt")
 
 
 def main():
+    import datetime
     failures = 0
+    two_hours_ago = (datetime.datetime.now(datetime.timezone.utc)
+                     - datetime.timedelta(hours=2)).isoformat()
 
     def check(step, ok, detail):
         nonlocal failures
         failures += 0 if ok else 1
         print(f"{'pass' if ok else 'FAIL'}  {step}{'' if ok else '   ' + detail}")
 
+    def recent(stamp):
+        try:
+            then = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        except (AttributeError, ValueError):
+            return False
+        return datetime.datetime.now(datetime.timezone.utc) - then < datetime.timedelta(minutes=10)
+
+    import_cmd = "n8n import:workflow --input=/data/workflow.json >/dev/null 2>&1"
+
     with tempfile.TemporaryDirectory(prefix="ose-sweep-retry-") as workdir:
-        # A fresh install: nothing stored, so a tick retries nothing.
         build(workdir, None)
-        container(workdir, f"n8n import:workflow --input=/data/workflow.json >/dev/null 2>&1", False)
-        ran, ok = execute(workdir, fail=False)
-        check("a fresh install lets no tick through", START not in ran and ok is None,
-              f"ran={sorted(ran)} lastRunOk={ok}")
+        container(workdir, import_cmd, False)
+        ran, last = execute(workdir, fail=False)
+        check("a fresh install runs once and records the success",
+              START in ran and FINISH in ran and recent(last), f"ran={sorted(ran)} last={last}")
 
     with tempfile.TemporaryDirectory(prefix="ose-sweep-retry-") as workdir:
-        # The hourly run failed: lastRunOk is false, as Mark the sweep started leaves it.
-        build(workdir, {"global": {"lastRunOk": False}})
-        container(workdir, f"n8n import:workflow --input=/data/workflow.json >/dev/null 2>&1", False)
+        # The hourly run failed or was killed: the last success is two hours old.
+        build(workdir, {"global": {"lastOkStartedAt": two_hours_ago}})
+        container(workdir, import_cmd, False)
 
-        ran, ok = execute(workdir, fail=True)
-        check("a tick after a failure runs, fails again, and stays open",
-              START in ran and FINISH not in ran and ok is False,
-              f"ran={sorted(ran)} lastRunOk={ok}")
+        ran, last = execute(workdir, fail=True)
+        check("a tick after a failure runs, fails again, and keeps the old success",
+              START in ran and FINISH not in ran and last == two_hours_ago,
+              f"ran={sorted(ran)} last={last}")
 
-        ran, ok = execute(workdir, fail=False)
-        check("the next tick runs, succeeds, and closes the failure",
-              START in ran and FINISH in ran and ok is True,
-              f"ran={sorted(ran)} lastRunOk={ok}")
+        ran, last = execute(workdir, fail=False)
+        check("the next tick runs, succeeds, and records it",
+              START in ran and FINISH in ran and recent(last), f"ran={sorted(ran)} last={last}")
 
-        ran, ok = execute(workdir, fail=False)
-        check("a tick after a success is not let through",
-              START not in ran and ok is True,
-              f"ran={sorted(ran)} lastRunOk={ok}")
+        ran, again = execute(workdir, fail=False)
+        check("a tick after a recent success is not let through",
+              START not in ran and again == last, f"ran={sorted(ran)} last={again}")
 
     return 1 if failures else 0
 

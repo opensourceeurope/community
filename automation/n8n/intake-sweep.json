@@ -25,7 +25,7 @@
     {
       "id": "9923617c-0700-4aa6-b85d-de567e81ecce",
       "name": "Retry schedule after a failure",
-      "notes": "Ticks every five minutes, at 5 to 55 past the hour, never on the hour, so it does not start alongside the hourly SWEEP_CRON run. Retry only after a failed run lets a tick through only when the last sweep failed, so a failure is retried five minutes later and again every five minutes until a run succeeds. The failure alert fires for every failed retry, and the recovery message follows the first run that works.",
+      "notes": "Ticks every five minutes, at 5 to 55 past the hour, never on the hour, so it does not start alongside the hourly SWEEP_CRON run. Fixed here rather than in .env, because it only makes sense against an hourly SWEEP_CRON. Retry only after a failed run lets a tick through only when no sweep has succeeded within the last hour, so a failed or killed run is retried five minutes later and again every five minutes until a run succeeds. The failure alert fires for every failed retry, and the recovery message follows the first run that works.",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.4,
       "position": [
@@ -46,7 +46,7 @@
     {
       "id": "014fa355-2144-4897-bea7-025aa7391bbb",
       "name": "Retry only after a failed run",
-      "notes": "Reads lastRunOk from the workflow's static data. Passes the tick on only when the last sweep started and never finished.",
+      "notes": "Reads lastOkStartedAt from the workflow's static data. Passes the tick on only when no sweep has succeeded in the last 61 minutes, which assumes the hourly SWEEP_CRON of production.",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -54,13 +54,13 @@
         96
       ],
       "parameters": {
-        "jsCode": "// Lets a five-minute tick through only when the last sweep did not finish:\n// Mark the sweep started set lastRunOk to false and Mark the sweep finished\n// never set it back. On a fresh install lastRunOk is unset, and nothing is retried.\n// A tick that is not let through ends here, as a successful run that did nothing.\n// That never reads as a recovery, because it happens only while no failure is open.\nconst state = $getWorkflowStaticData('global');\nconst retry = state.lastRunOk === false;\nreturn $input.all().filter(() => retry);"
+        "jsCode": "// Lets a five-minute tick through only when no sweep has succeeded within the\n// last hour. The hourly SWEEP_CRON run that worked started a few minutes before\n// the tick, so the tick does nothing. One that failed, or that n8n killed\n// partway, recorded no success, so the last one is over an hour old and the tick\n// runs the sweep, and so does every tick after it until a run succeeds. A fresh\n// install has no success recorded and runs once. A tick that is not let through\n// ends here as a successful run that did nothing. That never reads as a\n// recovery, because it happens only when the last real run succeeded.\nconst RETRY_AFTER_MS = 61 * 60 * 1000;\nconst state = $getWorkflowStaticData('global');\nconst last = Date.parse(state.lastOkStartedAt || '');\nconst retry = !(Date.now() - last < RETRY_AFTER_MS);\nreturn $input.all().filter(() => retry);"
       }
     },
     {
       "id": "ea02c37f-ad32-4823-9e6e-919aff8dfc94",
       "name": "Mark the sweep started",
-      "notes": "Sets lastRunOk to false before any work. Its lowest branch, Mark the sweep finished, sets it back once everything above has run.",
+      "notes": "Notes the start time for Mark the sweep finished. Its lowest branch, Mark the sweep finished, records the success once everything above has run.",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -68,7 +68,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "// Remembers that a sweep started and has not finished yet. Mark the sweep finished,\n// the lowest branch below, sets lastRunOk back to true. With executionOrder v1\n// n8n runs this node's branches one after the other, top to bottom, so that\n// branch runs only once both branches above it have finished. A node that throws\n// stops the run before it, lastRunOk stays false, and Retry only after a failed\n// run lets the next five-minute tick through. n8n saves workflow static data for\n// a failed production run as well as a successful one. It does not save it for a\n// run started from the editor, so a test run there changes nothing.\nconst state = $getWorkflowStaticData('global');\nstate.lastRunOk = false;\nstate.lastRunStartedAt = new Date().toISOString();\nreturn $input.all();"
+        "jsCode": "// Notes when this sweep started. Nothing here is saved yet: n8n saves workflow\n// static data only when a run ends, so a run killed partway, by a restart or a\n// deploy, leaves no trace. Mark the sweep finished copies this time into\n// lastOkStartedAt, and Retry only after a failed run measures from that, so a\n// failed run and a killed one look the same to it: no recent success.\nconst state = $getWorkflowStaticData('global');\nstate.runStartedAt = new Date().toISOString();\nreturn $input.all();"
       }
     },
     {
@@ -82,7 +82,7 @@
         560
       ],
       "parameters": {
-        "jsCode": "// Reached only when every branch above finished without throwing, because n8n\n// (executionOrder v1) runs the branches of Mark the sweep started top to bottom and\n// this one is lowest. It tells Retry only after a failed run that there is\n// nothing to retry.\nconst state = $getWorkflowStaticData('global');\nstate.lastRunOk = true;\nstate.lastRunFinishedAt = new Date().toISOString();\nreturn $input.all();"
+        "jsCode": "// Reached only when every branch above finished without throwing, because n8n\n// (executionOrder v1) runs the branches of Mark the sweep started top to bottom and\n// this one is lowest. Records when the last successful sweep started, which is\n// what Retry only after a failed run reads.\nconst state = $getWorkflowStaticData('global');\nstate.lastOkStartedAt = state.runStartedAt;\nstate.lastOkFinishedAt = new Date().toISOString();\nreturn $input.all();"
       }
     },
     {

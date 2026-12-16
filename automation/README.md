@@ -198,15 +198,18 @@ the applicant hears from OSE one sweep later, not never.
 
 A catch-up that fails, such as on an Open Collective outage, does not wait for
 the next hourly run. A second schedule ticks every five minutes, at 5 to 55
-past the hour, and runs the sweep only when the last run did not finish. The
-workflow remembers that in its static data: `Mark the sweep started` sets
-`lastRunOk` to false, and `Mark the sweep finished` sets it back to true. That
-node is the lowest branch, and n8n runs sibling branches top to bottom, so it
-runs only after everything above it worked. Keep it the lowest when you add a
-branch. `automation/test/sweep-retry.py` runs the three nodes in the production
-image and fails if the order or the saved state breaks. Both Open Collective
-calls time out after 30 seconds, so a failing run ends well before the next
-tick.
+past the hour, and runs the sweep only when no sweep has succeeded within the
+last hour. The workflow remembers the last success in its static data. `Mark
+the sweep finished` records it, and it is the lowest branch: n8n runs sibling
+branches top to bottom, so it runs only after everything above it worked. Keep
+it the lowest when you add a branch. A run n8n kills partway, on a restart,
+records nothing, so it is retried like a failed one.
+`automation/test/sweep-retry.py` runs the three nodes in the production image
+and fails if the order or the saved state breaks. A failing run gives up on
+Open Collective after its retries, about two minutes at most, so it ends
+before the next tick. The retry assumes the hourly `SWEEP_CRON` of production.
+With a shorter testing value, both schedules can start a sweep in the same
+minute while a failure is open.
 Caddy's access log of `/webhook/*` shows whether a missed event ever reached
 the box. See "Day to day" in [`infra/README.md`](infra/README.md).
 
