@@ -2,7 +2,7 @@
 """Runs the failure alert's threading nodes in a real n8n and checks where alerts go.
 
 The first failure of a workflow posts in the channel. A later failure of the same
-workflow, within an hour of its previous alert, replies in that alert's thread, so a
+workflow, within 15 minutes of its previous alert, replies in that alert's thread, so a
 workflow that keeps failing, such as apply 1b retrying every five minutes, does not
 fill the channel. Render failure alert picks the place from the workflow's static
 data, and Remember the alert thread writes it after the post.
@@ -145,11 +145,11 @@ def main():
               (CHANNEL, ""))
 
     with tempfile.TemporaryDirectory(prefix="ose-alert-thread-") as workdir:
-        two_hours_ago = (datetime.datetime.now(datetime.timezone.utc)
-                         - datetime.timedelta(hours=2)).isoformat()
+        twenty_minutes_ago = (datetime.datetime.now(datetime.timezone.utc)
+                              - datetime.timedelta(minutes=20)).isoformat()
         setup(workdir, {"global": {"threads": {
-            "wf-a": {"ts": "100.1", "channel": CHANNEL_ID, "lastAt": two_hours_ago}}}})
-        check("a failure over an hour after the last alert posts in the channel",
+            "wf-a": {"ts": "100.1", "channel": CHANNEL_ID, "lastAt": twenty_minutes_ago}}}})
+        check("a failure 20 minutes after the last alert posts in the channel",
               alert(workdir, "wf-a", "500.5"), (CHANNEL, ""))
 
     return 1 if failures else 0
