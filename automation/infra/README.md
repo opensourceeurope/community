@@ -2399,7 +2399,8 @@ Execution: https://automation.opensourceeurope.org/workflow/{WORKFLOW_ID}/execut
 
 Slack shows both times in each reader's own timezone. One recovery closes every
 failure before it, so an outage that failed five runs posts five alerts
-and one recovery. A workflow that fails, works and fails again between two
+and one recovery. apply 1b retries a failed run every five minutes, so an hour
+of Open Collective outage posts an alert for each retry and one recovery. A workflow that fails, works and fails again between two
 checks posts no recovery, since the newer alert is the one that holds.
 
 A test run from the editor counts neither way, the same as for the handler. A

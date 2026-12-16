@@ -4,22 +4,85 @@
     {
       "id": "a1b2c3d4-e5f6-4a7b-8c9d-1e2f3a4b5c6d",
       "name": "Sweep schedule",
-      "notes": "Runs on FOLLOWUP_CRON, every 5 minutes when unset, the same schedule as apply 3, and not on the hourly SWEEP_CRON apply 2 uses. The sweep is the backstop for missed or failed webhook deliveries: it re-syncs pending applications and re-checks decisions. When a run fails on an Open Collective outage, the next one comes 5 minutes later rather than an hour, and the recovery message follows it. Everything it does is idempotent, so overlapping with the webhook is safe. Both Open Collective calls time out after 30 seconds, so even a run that retries both three times ends well inside the 5 minutes and never overlaps the next one, which could send a closing email twice.",
+      "notes": "Runs on SWEEP_CRON, hourly in production. The sweep is the backstop for missed or failed webhook deliveries: it re-syncs pending applications and re-checks decisions. A run that fails is retried by Retry schedule after a failure five minutes later, not an hour later. Everything it does is idempotent, so overlapping with the webhook is safe.",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.4,
       "position": [
-        0,
-        0
+        -224,
+        -96
       ],
       "parameters": {
         "rule": {
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "={{ $env.FOLLOWUP_CRON || '*/5 * * * *' }}"
+              "expression": "={{ $env.SWEEP_CRON }}"
             }
           ]
         }
+      }
+    },
+    {
+      "id": "9923617c-0700-4aa6-b85d-de567e81ecce",
+      "name": "Retry schedule after a failure",
+      "notes": "Ticks every five minutes, at 5 to 55 past the hour, never on the hour, so it does not start alongside the hourly SWEEP_CRON run. Retry only after a failed run lets a tick through only when the last sweep failed, so a failure is retried five minutes later and again every five minutes until a run succeeds. The failure alert fires for every failed retry, and the recovery message follows the first run that works.",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -448,
+        96
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "5-55/5 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "014fa355-2144-4897-bea7-025aa7391bbb",
+      "name": "Retry only after a failed run",
+      "notes": "Reads lastRunOk from the workflow's static data. Passes the tick on only when the last sweep started and never finished.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        96
+      ],
+      "parameters": {
+        "jsCode": "// Lets a five-minute tick through only when the last sweep did not finish:\n// Mark the sweep started set lastRunOk to false and Mark the sweep finished\n// never set it back. On a fresh install lastRunOk is unset, and nothing is retried.\n// A tick that is not let through ends here, as a successful run that did nothing.\n// That never reads as a recovery, because it happens only while no failure is open.\nconst state = $getWorkflowStaticData('global');\nconst retry = state.lastRunOk === false;\nreturn $input.all().filter(() => retry);"
+      }
+    },
+    {
+      "id": "ea02c37f-ad32-4823-9e6e-919aff8dfc94",
+      "name": "Mark the sweep started",
+      "notes": "Sets lastRunOk to false before any work. Its lowest branch, Mark the sweep finished, sets it back once everything above has run.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Remembers that a sweep started and has not finished yet. Mark the sweep finished,\n// the lowest branch below, sets lastRunOk back to true. With executionOrder v1\n// n8n runs this node's branches one after the other, top to bottom, so that\n// branch runs only once both branches above it have finished. A node that throws\n// stops the run before it, lastRunOk stays false, and Retry only after a failed\n// run lets the next five-minute tick through. n8n saves workflow static data for\n// a failed production run as well as a successful one. It does not save it for a\n// run started from the editor, so a test run there changes nothing.\nconst state = $getWorkflowStaticData('global');\nstate.lastRunOk = false;\nstate.lastRunStartedAt = new Date().toISOString();\nreturn $input.all();"
+      }
+    },
+    {
+      "id": "0e31a4a7-77b8-4fd9-afac-a9a485aa32a6",
+      "name": "Mark the sweep finished",
+      "notes": "Keep this the lowest child of Mark the sweep started. n8n runs sibling branches top to bottom, and this marker must run last.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        560
+      ],
+      "parameters": {
+        "jsCode": "// Reached only when every branch above finished without throwing, because n8n\n// (executionOrder v1) runs the branches of Mark the sweep started top to bottom and\n// this one is lowest. It tells Retry only after a failed run that there is\n// nothing to retry.\nconst state = $getWorkflowStaticData('global');\nstate.lastRunOk = true;\nstate.lastRunFinishedAt = new Date().toISOString();\nreturn $input.all();"
       }
     },
     {
@@ -851,12 +914,7 @@
       "main": [
         [
           {
-            "node": "Hosts to sync",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Get open rows",
+            "node": "Mark the sweep started",
             "type": "main",
             "index": 0
           }
@@ -1157,6 +1215,49 @@
         [
           {
             "node": "Render decision thread reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry schedule after a failure": {
+      "main": [
+        [
+          {
+            "node": "Retry only after a failed run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry only after a failed run": {
+      "main": [
+        [
+          {
+            "node": "Mark the sweep started",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark the sweep started": {
+      "main": [
+        [
+          {
+            "node": "Hosts to sync",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get open rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Mark the sweep finished",
             "type": "main",
             "index": 0
           }
