@@ -414,6 +414,27 @@ python3 automation/test/admin-details.py
 It needs Docker and no network beyond pulling the image. CI runs it after the
 import check.
 
+## Testing the Slack decision path
+
+[`test/slack-decision.py`](test/slack-decision.py) runs apply 6's Confirm path,
+from `Won the claim?` to `Pending on Open Collective?`, inside the n8n image
+production runs. It takes the committed nodes, their positions, and the
+connections between them out of the export, and swaps each node that calls Open
+Collective or the data table for a stand-in of the same name. Which items reach
+a node, and what `$('Some node').first()` returns, depend on that wiring and on
+n8n's execution order, which no static check sees. A node wired to both
+outputs of another reads the branch that connects them directly unless it names
+one, so it can get an empty error branch where the answer was meant. The cases cover a rejection, an approval with and
+without every legal name, the final call override, and the failed lookups.
+
+Run it with the following command:
+
+```bash
+python3 automation/test/slack-decision.py
+```
+
+It needs Docker. CI runs it after the admin nodes test.
+
 ## Testing the README fetch
 
 [`test/readme-fetch.py`](test/readme-fetch.py) runs the two README nodes of
