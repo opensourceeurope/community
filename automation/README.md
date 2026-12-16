@@ -406,9 +406,9 @@ production runs. It takes the committed nodes, their positions, and the
 connections between them out of the export, and swaps each node that calls Open
 Collective or the data table for a stand-in of the same name. Which items reach
 a node, and what `$('Some node').first()` returns, depend on that wiring and on
-n8n's execution order, which no static check sees. A node that read the
-lookup's answer by name once got the lookup's empty error branch instead, and
-every Slack decision failed. The cases cover a rejection, an approval with and
+n8n's execution order, which no static check sees. A node wired to both
+outputs of another reads the branch that connects them directly unless it names
+one, so it can get an empty error branch where the answer was meant. The cases cover a rejection, an approval with and
 without every legal name, the final call override, and the failed lookups.
 
 Run it with the following command:

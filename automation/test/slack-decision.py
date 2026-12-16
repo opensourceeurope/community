@@ -4,10 +4,10 @@
 A Confirm in the Slack dialog asks Open Collective whether the application still waits,
 asks for each admin's legal name, and decides whether to go ahead. Which items reach a
 node, and what `$('Some node').first()` returns, depend on how the nodes are wired and
-on n8n's own execution order, which no static check and no plain `node` run can see.
-Wiring once sent the lookup's answer round a new node while the deciding node still read
-it by name, n8n handed it the lookup's empty error branch, and every Slack decision
-failed. So this test takes the committed nodes, their positions, and the connections
+on n8n's own execution order, which no static check and no plain `node` run can see. A
+node wired to both outputs of another reads the branch that connects them directly
+unless it names one, so it can get an empty error branch where the answer was meant. So
+this test takes the committed nodes, their positions, and the connections
 between them out of the export, swaps each node that calls Open Collective or the data
 table for a stand-in of the same name, and runs every case in the n8n image production
 runs.
