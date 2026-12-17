@@ -28,16 +28,17 @@ It prints one PNG path per page, then the path of an `index.html` in `--out`
 that shows every PNG there. Use the scratchpad for `--out` and for edited
 exports.
 
-It also writes the page's text beside each PNG, as a `.txt` of the same name, with
-every field written out as what it shows, such as `[choice: Germany, of {N} options]`.
+It also writes the text of each page to a `.txt` file beside the PNG, with the
+same name. Each field appears as what it shows, such as
+`[choice: Germany, of {N} options]`.
 
 ## Share them
 
 Read the PNGs yourself first, and fix anything wrong before the user sees it.
 
-For a change on a branch, show the one review page, which also holds the
-branch's Slack messages and emails. Follow "Show it" in the `message-preview`
-skill:
+For a change on a branch, show the one review page. The page also holds the
+Slack messages and emails of the branch. Follow "Show it" in the
+`message-preview` skill:
 
 ```bash
 python3 automation/scripts/review-preview.py --out /path/to/out --serve 8777
@@ -45,9 +46,9 @@ python3 automation/scripts/review-preview.py --out /path/to/out --serve 8777
 
 The page shows every form page that the branch changed or removed. The before
 side comes from where the branch left `origin/main`, and the after side from the
-checkout. The page marks the changes in two ways:
+checkout. The page marks the changes as follows:
 
-- In the text of the page, added and removed words are marked.
+- In the text of the page, green marks added words and red marks removed words.
 - On the screenshots, a green band marks what is new or different on the after
   page, and a red band marks what the before page had and the after page lost.
 

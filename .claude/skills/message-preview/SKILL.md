@@ -41,49 +41,60 @@ sent nothing for its sample.
 
 ## Show it
 
-Show the reviewer one page on localhost. The page holds every message, email
-and form page that the branch changed, so the reviewer opens no Builder tab per
+Show the reviewer one page on localhost. The page holds every message, email,
+and form page that the branch changed. The reviewer opens no Builder tab per
 message. Follow these steps:
 
 1. Read the messages yourself first, and fix anything wrong.
-2. Run `git fetch origin`. The page compares with your local `origin/main`, and
-   an old copy shows changes from `main` as changes of the branch.
-3. Start the review page in the background (Bash `run_in_background`). It runs
-   this script and `form-preview.py` for what the branch changed. Then it serves
-   the result on 127.0.0.1 only:
+2. Run `git fetch origin`. The page compares with your local `origin/main`. An
+   old copy shows changes from `main` as changes of the branch.
+3. Start `review-preview.py` in the background (Bash `run_in_background`). It
+   runs this script and `form-preview.py` for what the branch changed. Then it
+   serves the result on 127.0.0.1 only:
    ```bash
    python3 automation/scripts/review-preview.py --out /path/to/out --serve 8777
    ```
    The script takes the port before it starts the containers. If the port is
-   busy, it stops at once and says so. Pick another port.
+   busy, the script stops at once and says so. Pick another port.
 4. Wait for the line `serving http://127.0.0.1:8777/`. Then run
    `open http://127.0.0.1:8777/` and give the user the URL.
 5. Tell the user which items changed and what to look at, one line each. Quote
    the changed line in your reply when the change is easy to miss.
 6. After the next change, run the script again with the same `--out` and without
-   `--serve`. The server that is still running shows the new page when the user
+   `--serve`. The server that still runs shows the new page when the user
    reloads it.
 7. Stop the server when the user is done.
 
-The page draws each Slack message from the blocks that Slack shows, with emoji,
-bold, links, quotes and buttons. On the before and after cards it marks the
-following changes:
+The user then reviews every change of the branch on one page.
 
-- Added and removed words. A bold, italic or code span is marked as one piece.
-- An added or removed button. A note says when the buttons only changed order.
-- A field that the card does not draw, such as `thread_ts` or a button's style.
-  A note under the card names the field and both values.
+The page draws each Slack message from the blocks that Slack shows. It draws the
+following parts of a message:
+
+- Emoji
+- Bold and italics
+- Links
+- Quotes
+- Buttons
+
+The before and after cards mark the following changes:
+
+- Added words are green, and removed words are red. The page marks a bold,
+  italic, or code span as one piece.
+- An added or removed button has a colored outline. A note says when the buttons
+  only changed order.
+- A note under the card names a field that the card does not draw, such as
+  `thread_ts` or the style of a button, with both values.
 
 A changed node often renders some messages that did not change. The page hides
 them behind a button that shows them. Each Slack card keeps its Block Kit
-Builder link, which is the exact Slack picture. Point the user at the link when
-the look of a message matters, such as for a long message or for blocks that
+Builder link, which is the exact Slack picture. Point the user to the link when
+the look of a message matters. Two examples are a long message and blocks that
 the page does not draw.
 
 To show a message that the branch did not change, run this script alone with
 `--node` or `--all`. Give the user each Slack message as its labeled Builder
-link from `builder-links.txt`, and never the script's own `index.html`, which
-shows raw text only.
+link from `builder-links.txt`. Never give the user the script's own
+`index.html`, which shows raw text only.
 
 ## Change the samples
 
@@ -110,9 +121,10 @@ The preview differs from the real message in the following ways:
   is shown as `section` blocks. Bold, italics, emoji, links, and line breaks match.
   Builder drops leading spaces that indent a line, so judge indentation from the
   raw text on this script's own page.
-- The review page draws Slack's markup itself. It knows the emoji the workflows
-  use and shows any other shortcode by name in a grey pill, so a typo stays
-  visible. Builder is the reference when the two disagree.
+- The review page draws the Slack markup itself. It has a picture for each
+  emoji that the workflows use. It shows any other shortcode by name in a gray
+  box, so a typo stays visible. When the review page and Builder differ, Builder
+  is right.
 - A section holds 3000 characters, so a longer Slack message appears as several
   sections in Builder. It still posts as one message.
 - Thread links and mentions point at sample IDs and go nowhere.

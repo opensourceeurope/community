@@ -65,9 +65,9 @@ rather than this skill:
 
 ## 3. Show it, and repeat until they are happy
 
-Show every changed message, email and form page on the one review page, as
-"Show it" in the `message-preview` skill says. It marks what changed, so the
-person sees the new wording beside the old without reading code.
+Show the changes on the one review page. "Show it" in the `message-preview`
+skill says how. The page marks what changed, so the person sees the new wording
+beside the old without reading code.
 
 - For emails and Slack messages, you must use the `message-preview` skill.
 - For form pages, you must use the `form-preview` skill.
