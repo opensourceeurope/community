@@ -140,12 +140,17 @@ async function review(input) {
 // and the email rules forbid exclamation marks and marketing enthusiasm. The
 // fixtures assert the verdict; this asserts the writing.
 const BANNED_WORDS = ['great', 'awesome', 'amazing', 'exciting', 'excited', 'love', 'fantastic', 'wonderful']
+const OPTIONAL_FORM_PHRASES = ['if you wish', 'if you like', 'further details']
 function toneErrors(msg) {
   const errors = []
   if (msg.includes('!')) errors.push('applicant_message contains an exclamation mark')
   const lower = msg.toLowerCase()
   for (const w of BANNED_WORDS) {
     if (new RegExp(`\\b${w}\\b`).test(lower)) errors.push(`applicant_message contains "${w}"`)
+  }
+  // The form decides the application, so the message must never make it sound optional.
+  for (const p of OPTIONAL_FORM_PHRASES) {
+    if (lower.includes(p)) errors.push(`applicant_message makes the form sound optional: "${p}"`)
   }
   return errors
 }
