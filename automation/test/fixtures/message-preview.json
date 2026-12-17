@@ -1686,5 +1686,93 @@
         }
       ]
     }
+  },
+  "Render the clearance reply": {
+    "feeds": {
+      "Read the clearance": [
+        {
+          "allowed": true,
+          "slug": "sample-collective",
+          "screened_at": "2026-12-17T10:00:00.000Z",
+          "chosen": [
+            {
+              "admin": "sam-example",
+              "entity_id": "Q98765"
+            }
+          ],
+          "reason": "The listed person was born in 1948 and is <not> a software maintainer & lives elsewhere.",
+          "by": "<@U0SAMPLE> (sample.admin)",
+          "user_id": "U0SAMPLE"
+        }
+      ],
+      "Read the row to clear": [
+        {
+          "slug": "sample-collective",
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "stage": "awaiting_decision",
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000100",
+          "sanctions_check": "possible_match"
+        }
+      ],
+      "Check the clearance": [
+        {
+          "ok": true,
+          "previous": null,
+          "clearances": "[]",
+          "cleared": [
+            {
+              "admin": "sam-example",
+              "caption": "Samuel <!channel> Example",
+              "entity_id": "Q98765"
+            }
+          ],
+          "remaining": 1
+        }
+      ],
+      "Record the clearance": [
+        {
+          "slug": "sample-collective"
+        }
+      ]
+    }
+  },
+  "Render the refused clearance reply": {
+    "feeds": {
+      "Read the clearance": [
+        {
+          "allowed": true,
+          "slug": "sample-collective",
+          "screened_at": "2026-12-17T10:00:00.000Z",
+          "chosen": [
+            {
+              "admin": "sam-example",
+              "entity_id": "Q98765"
+            }
+          ],
+          "reason": "The listed person was born in 1948 and is <not> a software maintainer & lives elsewhere.",
+          "by": "<@U0SAMPLE> (sample.admin)",
+          "user_id": "U0SAMPLE"
+        }
+      ],
+      "Read the row to clear": [
+        {
+          "slug": "sample-collective",
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "stage": "awaiting_decision",
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000100",
+          "sanctions_check": "possible_match"
+        }
+      ],
+      "Check the clearance": [
+        {
+          "ok": false,
+          "why": "The admins were screened again since the dialog opened, so the matches it showed may be out of date. Look at the latest screening reply and try again."
+        }
+      ]
+    }
   }
 }

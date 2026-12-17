@@ -35,6 +35,12 @@ jobs:
       - name: Run the Slack decision path in n8n
         run: python3 automation/test/slack-decision.py
 
+      # Runs apply 3b's screening and apply 6's sanctions gate with stand-ins for Open
+      # Collective and OpenSanctions, so a partial answer that reads as clear, a legal name
+      # that reaches Slack, or a clearance that outlives an edited name fails here.
+      - name: Run the sanctions screening and gate in n8n
+        run: python3 automation/test/sanctions-screening.py
+
       # Fails when a node that builds a Slack message or an email throws on its sample,
       # posts nothing for it, or has no sample in
       # automation/test/fixtures/message-preview.json, so the preview keeps covering
