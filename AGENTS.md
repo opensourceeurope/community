@@ -243,7 +243,8 @@ The following rules are specific to OSE and add to that skill:
   on a new instance, following the first-install checklist in
   `automation/infra/README.md`. A new export the deploy creates on the running
   instance gets a new id too: add it to `MAP` in `export-workflows.py` in the
-  next pull request, or exports skip it.
+  next pull request, or exports skip it. The deploy follows a workflow renamed
+  in git through `MAP`, so a rename of an unmapped workflow fails the sync.
 - An active workflow cannot reference an unpublished sub-workflow. n8n
   publishes a workflow only on first activation, and saving an active workflow
   needs every sub-workflow it calls published. Activating a sub-workflow first

@@ -2,8 +2,9 @@
 """Runs automation/infra/sync-workflows.py against a fake n8n workflow API on
 localhost and checks what it sends: a new export is created inactive, nothing is
 created while a live workflow has no export, since that is what a rename in git
-leaves behind, an archived workflow does not count as one, a dry run sends
-nothing, and a key without the create scope says so.
+leaves behind, a rename the id map covers is followed and keeps the workflow's
+id, an archived workflow does not count as one, a dry run sends nothing, and a
+key without the create scope says so.
 
   python3 automation/test/sync-workflows.py
 """
@@ -84,11 +85,19 @@ def live(name, wid, archived=False, node="Start"):
     return item
 
 
-def run(exports, *args):
+def run(exports, *args, ids=None):
+    """Sync exports saved as w0.json, w1.json and so on. ids maps a workflow id
+    to one of those file names, as MAP in export-workflows.py does."""
     directory = tempfile.mkdtemp()
     for index, export in enumerate(exports):
         with open(os.path.join(directory, "w%d.json" % index), "w") as handle:
             json.dump(export, handle)
+    id_map = os.path.join(directory, "map", "export-workflows.py")
+    if ids is not None:
+        os.mkdir(os.path.dirname(id_map))
+        with open(id_map, "w") as handle:
+            handle.write("MAP = %r\n" % ids)
+    args = ("--id-map", id_map) + args
     env = dict(os.environ, N8N_API_URL="http://127.0.0.1:%d" % PORT, N8N_API_KEY="test-key")
     env.pop("N8N_API_KEY_FILE", None)
     try:
@@ -129,6 +138,49 @@ result = run([workflow("apply 1"), workflow("apply 2 new name")])
 check(case, result.returncode == 1, "exit %d" % result.returncode)
 check(case, [w for w in Fake.writes if w[0] == "POST"] == [], "posted %s" % Fake.writes)
 check(case, "'apply 2 old name'" in result.stderr, "stderr: %s" % result.stderr)
+
+case = "a rename the id map covers updates that workflow in place, new name and all"
+reset(live("apply 1", "id-1"), live("apply 2 old name", "id-2"))
+result = run([workflow("apply 1"), workflow("apply 2 new name", node="Changed")],
+             ids={"id-1": "w0.json", "id-2": "w1.json"})
+check(case, result.returncode == 0, "exit %d: %s" % (result.returncode, result.stderr))
+puts = [w for w in Fake.writes if w[0] == "PUT"]
+check(case, [w[1] for w in puts] == ["/api/v1/workflows/id-2"], "writes %s" % Fake.writes)
+check(case, puts and puts[0][2]["name"] == "apply 2 new name", "puts %s" % puts)
+check(case, [w for w in Fake.writes if w[0] == "POST"] == [], "posted %s" % Fake.writes)
+check(case, "renamed from 'apply 2 old name'" in result.stdout, "stdout: %s" % result.stdout)
+
+case = "a followed rename does not block a new export"
+reset(live("apply 1", "id-1"), live("apply 2 old name", "id-2"))
+result = run([workflow("apply 1"), workflow("apply 2 new name"), workflow("ops new")],
+             ids={"id-1": "w0.json", "id-2": "w1.json"})
+check(case, result.returncode == 0, "exit %d: %s" % (result.returncode, result.stderr))
+check(case, [w[2]["name"] for w in Fake.writes if w[0] == "POST"] == ["ops new"],
+      "writes %s" % Fake.writes)
+
+case = "the id map never takes a workflow another export still names"
+reset(live("apply 1", "id-1"), live("apply 2", "id-2"))
+result = run([workflow("apply 1"), workflow("apply 2"), workflow("apply 3")],
+             ids={"id-2": "w2.json"})
+check(case, [w for w in Fake.writes if w[0] == "PUT"] == [], "updated %s" % Fake.writes)
+check(case, [w[2]["name"] for w in Fake.writes if w[0] == "POST"] == ["apply 3"],
+      "writes %s" % Fake.writes)
+
+case = "the id map never takes an archived workflow"
+reset(live("apply 1", "id-1"), live("apply 2 old name", "id-2", archived=True))
+result = run([workflow("apply 1"), workflow("apply 2 new name")], ids={"id-2": "w1.json"})
+check(case, result.returncode == 0, "exit %d: %s" % (result.returncode, result.stderr))
+check(case, [w for w in Fake.writes if w[0] == "PUT"] == [], "updated %s" % Fake.writes)
+check(case, [w[2]["name"] for w in Fake.writes if w[0] == "POST"] == ["apply 2 new name"],
+      "writes %s" % Fake.writes)
+
+case = "a dry run reports a followed rename and sends nothing"
+reset(live("apply 1", "id-1"), live("apply 2 old name", "id-2"))
+result = run([workflow("apply 1"), workflow("apply 2 new name")], "--dry-run",
+             ids={"id-2": "w1.json"})
+check(case, result.returncode == 0, "exit %d: %s" % (result.returncode, result.stderr))
+check(case, Fake.writes == [], "sent %s" % Fake.writes)
+check(case, "renamed from 'apply 2 old name'" in result.stdout, "stdout: %s" % result.stdout)
 
 case = "the block still updates the exports that do match"
 reset(live("apply 1", "id-1"), live("apply 2 old name", "id-2"))
