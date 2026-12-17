@@ -451,7 +451,7 @@ Set up an account with each of the following services before you start:
 
 | Service | What it is for | Where its secret ends up |
 |---|---|---|
-| Scaleway, in a verified Organization | the instance, the DNS zone for both hostnames, the backup bucket, and the model behind the review and the summary. An unverified Organization cannot send mail from an instance | `AI_API_KEY` in `.env`, and `~/.config/scw/config.yaml` on your own machine |
+| Scaleway, in a verified Organization | the instance, the DNS zone for both hostnames, the backup bucket, and the model behind the review and the summary. An unverified Organization cannot send mail from an instance | `AI_API_KEY` in `.env`, a second model key in the repository's `AI_API_KEY` secret for the payout source check, and `~/.config/scw/config.yaml` on your own machine |
 | Open Collective | an admin of the host account, for its API tokens | the n8n credential `oc-host-admin` |
 | Slack | an app with a bot token, invited to the reviewers' channel | the n8n credentials `slack-bot` and `slack-signing-secret`, and `~/.slack-bot-token` on the box |
 | Proton Mail | an SMTP token for the sending address | the n8n credential `smtp-proton` |

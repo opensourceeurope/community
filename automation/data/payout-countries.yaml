@@ -1,0 +1,209 @@
+# Where OSE can pay people, country by country.
+#
+# The application review will show reviewers what this file says about each
+# admin's and payee's country, so they can tell applicants early when payouts
+# will be slow, costly or impossible. It is advisory and never decides an
+# application.
+#
+# Edit this file, not workflow code, when a country changes. A change is a pull
+# request: update the route, give its evidence and date, and move reviewed_at.
+# automation/scripts/check-payout-countries.py checks the file on every pull
+# request.
+#
+# Country codes and names come from countries.json, the list the application
+# form offers. Codes are always quoted, because YAML reads a bare NO (Norway) as
+# false.
+#
+# A route is one way OSE pays. routes names each, with the label reviewers read
+# in Slack, and a country can use only those names. Each route of a country has:
+#   status    ok | restricted | manual | blocked | unknown
+#   evidence  confirmed    OSE knows the route works there (checked)
+#             source-only  read from a public source, not confirmed (source, checked)
+#                          source is a link, or the name of an entry under sources
+#             untried      a way OSE could pay that nobody has tried or confirmed,
+#                          always status unknown, with a note on its conditions or cost
+#   note      optional, plain words a reviewer can pass on
+#
+# risk_lists are tags for reviewers only. They never become a status or a
+# message to an applicant on their own: FATF warns that monitoring alone does
+# not call for enhanced due diligence, and against cutting off non-profits.
+# What the EU list requires of OSE waits on counsel. Sanctions stay out of this
+# file: the sanctions check is planned separately.
+#
+# A country that is not listed has no confirmed route and no restriction we
+# know of, which is not the same as confirmed.
+
+reviewed_at: 2026-12-15
+reviewed_by: OSE automation maintainers
+
+routes:
+  wise: {label: Wise}
+  paypal: {label: PayPal}
+  kbc: {label: Bank transfer from KBC}
+
+sources:
+  wise-unsupported:
+    url: https://wise.com/help/articles/2978049/which-countries-can-i-send-to
+    checked: 2026-12-14
+    note: Countries Wise does not serve at all.
+  fatf-call-for-action:
+    url: https://web.archive.org/web/https://www.fatf-gafi.org/en/publications/High-risk-and-other-monitored-jurisdictions/call-for-action-october-2026.html
+    checked: 2026-12-15
+    note: >-
+      The Internet Archive's newest copy of the FATF's page. Scripts cannot
+      read the FATF site itself, which answers them with a Cloudflare
+      challenge that the weekly check never tries to get past. The check
+      reads this copy and HM Treasury's advisory notice, which repeats the
+      list after each plenary. Only the notice changes the list. When the
+      copy shows something the notice does not, a person decides.
+  fatf-monitoring:
+    url: https://web.archive.org/web/https://www.fatf-gafi.org/en/publications/High-risk-and-other-monitored-jurisdictions/increased-monitoring-october-2026.html
+    checked: 2026-12-15
+    note: >-
+      The Internet Archive's newest copy of the FATF's page. Scripts cannot
+      read the FATF site itself, which answers them with a Cloudflare
+      challenge that the weekly check never tries to get past. The check
+      reads this copy and HM Treasury's advisory notice, which repeats the
+      list after each plenary. Only the notice changes the list. When the
+      copy shows something the notice does not, a person decides.
+  eu-high-risk:
+    url: https://finance.ec.europa.eu/financial-crime/anti-money-laundering-and-countering-financing-terrorism-international-level_en
+    checked: 2026-12-14
+    note: >-
+      Delegated Regulation (EU) 2016/1675 as amended, last by 2026/46 and
+      2026/83. One more amendment was under scrutiny when checked.
+
+countries:
+  # Confirmed to work.
+  "AT": {name: Austria, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "AU": {name: Australia, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "BE": {name: Belgium, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "BG": {name: Bulgaria, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "BR": {name: Brazil, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "CA": {name: Canada, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "CH": {name: Switzerland, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "CZ": {name: Czechia, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "DE":
+    name: Germany
+    routes:
+      wise: {status: ok, evidence: confirmed, checked: 2026-12-15}
+      paypal: {status: ok, evidence: confirmed, checked: 2026-12-15}
+  "DK": {name: Denmark, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "ES": {name: Spain, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "FI": {name: Finland, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "FR": {name: France, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "GB":
+    name: United Kingdom
+    routes:
+      wise: {status: ok, evidence: confirmed, checked: 2026-12-15}
+      paypal: {status: ok, evidence: confirmed, checked: 2026-12-15}
+  "GR": {name: Greece, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "IE": {name: Ireland, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "IT": {name: Italy, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "MY": {name: Malaysia, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "NL": {name: Netherlands, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "NO": {name: Norway, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "PL":
+    name: Poland
+    routes:
+      wise: {status: ok, evidence: confirmed, checked: 2026-12-15}
+      paypal: {status: ok, evidence: confirmed, checked: 2026-12-15}
+  "PT": {name: Portugal, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "RO": {name: Romania, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "RS": {name: Serbia, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "SE": {name: Sweden, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "SK": {name: Slovakia, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "UA": {name: Ukraine (government-controlled areas), routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "US": {name: United States, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "ZW": {name: Zimbabwe, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+
+  # Wise refuses OSE here. Another route may work, but OSE has not tried it.
+  "IN":
+    name: India
+    routes:
+      wise:
+        status: blocked
+        evidence: source-only
+        source: https://wise.com/help/articles/2932151/guide-to-inr-transfers
+        checked: 2026-12-14
+        note: >-
+          Wise says it does not accept payments to India from non-profit
+          organisations.
+      paypal:
+        status: unknown
+        evidence: untried
+        note: Only if the payee can receive international PayPal payments.
+      kbc:
+        status: unknown
+        evidence: untried
+        note: Slow, and with high fees.
+  "BD":
+    name: Bangladesh
+    routes:
+      wise:
+        status: blocked
+        evidence: source-only
+        source: https://wise.com/help/articles/2932161/guide-to-bdt-transfers
+        checked: 2026-12-14
+        note: Wise does not send business transfers to Bangladesh.
+      paypal:
+        status: unknown
+        evidence: untried
+        note: Only if the payee can receive international PayPal payments.
+      kbc:
+        status: unknown
+        evidence: untried
+        note: Slow, and with high fees.
+
+  # Countries Wise does not serve at all.
+  "AF": {name: Afghanistan, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}, risk_lists: [eu-high-risk]}
+  "BI": {name: Burundi, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}}
+  "BY": {name: Belarus, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}}
+  "CD": {name: DR Congo, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}, risk_lists: [eu-high-risk]}
+  "CF": {name: Central African Republic, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}}
+  "CG": {name: Republic of the Congo, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}}
+  "CU": {name: Cuba, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}}
+  "ER": {name: Eritrea, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}}
+  "IQ": {name: Iraq, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}, risk_lists: [fatf-monitoring]}
+  "IR": {name: Iran, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}, risk_lists: [fatf-call-for-action, eu-high-risk]}
+  "KP": {name: North Korea, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}, risk_lists: [fatf-call-for-action, eu-high-risk]}
+  "LY": {name: Libya, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}}
+  "MM": {name: Myanmar, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}, risk_lists: [fatf-call-for-action, eu-high-risk]}
+  "RU": {name: Russia, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}, risk_lists: [eu-high-risk]}
+  "SD": {name: Sudan, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}}
+  "SO": {name: Somalia, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}}
+  "SS": {name: South Sudan, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}, risk_lists: [fatf-monitoring, eu-high-risk]}
+  "SY": {name: Syria, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}, risk_lists: [fatf-monitoring, eu-high-risk]}
+  "TD": {name: Chad, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}}
+  "VE": {name: Venezuela, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}, risk_lists: [fatf-monitoring, eu-high-risk]}
+  "UA-OCCUPIED":
+    name: Ukraine (occupied regions)
+    routes:
+      wise:
+        status: blocked
+        evidence: source-only
+        source: wise-unsupported
+        checked: 2026-12-14
+        note: Wise does not pay Crimea, Donetsk, Luhansk, Kherson or Zaporizhzhia.
+  "YE": {name: Yemen, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}}, risk_lists: [fatf-monitoring, eu-high-risk]}
+
+  # On a risk list only, with no confirmed route.
+  "AO": {name: Angola, risk_lists: [fatf-monitoring, eu-high-risk]}
+  "BA": {name: Bosnia and Herzegovina, risk_lists: [fatf-monitoring]}
+  "BO": {name: Bolivia, risk_lists: [fatf-monitoring, eu-high-risk]}
+  "CI": {name: Côte d'Ivoire, risk_lists: [eu-high-risk]}
+  "CM": {name: Cameroon, risk_lists: [fatf-monitoring, eu-high-risk]}
+  "DZ": {name: Algeria, risk_lists: [eu-high-risk]}
+  "HT": {name: Haiti, risk_lists: [fatf-monitoring, eu-high-risk]}
+  "KE": {name: Kenya, risk_lists: [fatf-monitoring, eu-high-risk]}
+  "KW": {name: Kuwait, risk_lists: [fatf-monitoring]}
+  "LA": {name: Laos, risk_lists: [fatf-monitoring, eu-high-risk]}
+  "LB": {name: Lebanon, risk_lists: [fatf-monitoring, eu-high-risk]}
+  "MC": {name: Monaco, risk_lists: [eu-high-risk]}
+  "NA": {name: Namibia, risk_lists: [eu-high-risk]}
+  "NP": {name: Nepal, risk_lists: [fatf-monitoring, eu-high-risk]}
+  "PG": {name: Papua New Guinea, risk_lists: [fatf-monitoring]}
+  "TT": {name: Trinidad and Tobago, risk_lists: [eu-high-risk]}
+  "VG": {name: British Virgin Islands, risk_lists: [fatf-monitoring, eu-high-risk]}
+  "VN": {name: Vietnam, risk_lists: [fatf-monitoring, eu-high-risk]}
+  "VU": {name: Vanuatu, risk_lists: [eu-high-risk]}

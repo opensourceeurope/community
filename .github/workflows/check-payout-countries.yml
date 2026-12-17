@@ -1,0 +1,61 @@
+# Checks automation/data/payout-countries.yaml, the list reviewers read to see
+# whether OSE can pay people in a country. A broken entry fails the pull request
+# instead of reaching a reviewer as a confident wrong answer.
+#
+# PyYAML comes from Ubuntu's signed archive as python3-yaml, the same package
+# Debian would install on the box, so the check runs on the system Python, not
+# setup-python, and installs nothing from PyPI.
+name: check payout countries
+
+on:
+  pull_request:
+    paths:
+      - automation/data/payout-countries.yaml
+      - automation/data/payout-countries.json
+      - automation/data/countries.json
+      - automation/n8n/form-ose.json
+      - automation/scripts/check-payout-countries.py
+      - automation/test/check-payout-countries.py
+      - automation/scripts/check-payout-sources.py
+      - automation/scripts/payout_list_edit.py
+      - automation/test/check-payout-sources.py
+      - .github/workflows/check-payout-countries.yml
+  push:
+    branches: [main]
+    paths:
+      - automation/data/payout-countries.yaml
+      - automation/data/payout-countries.json
+      - automation/data/countries.json
+      - automation/n8n/form-ose.json
+      - automation/scripts/check-payout-countries.py
+      - automation/test/check-payout-countries.py
+      - automation/scripts/check-payout-sources.py
+      - automation/scripts/payout_list_edit.py
+      - automation/test/check-payout-sources.py
+      - .github/workflows/check-payout-countries.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install PyYAML from the Ubuntu archive
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-yaml
+
+      - name: Check the payout country list
+        run: /usr/bin/python3 automation/scripts/check-payout-countries.py
+
+      - name: Test the check
+        run: /usr/bin/python3 -B automation/test/check-payout-countries.py
+
+      - name: Test the source parsers
+        run: /usr/bin/python3 -B automation/test/check-payout-sources.py

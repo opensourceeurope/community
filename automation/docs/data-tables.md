@@ -75,10 +75,15 @@ The following table lists the columns of `ose_applications`:
 | `ai_summary_model` | String | apply 5 | The model that produced it, so a summary stays traceable across a model change. |
 | `ai_summarised_at` | Date | apply 5 | When the summary was written. |
 | `readme_source` | String | apply 5 | `github`, `gitlab`, `generic`, or `none`, so a reviewer can see whether the summary had a README to work from. |
+| `payout_check_claimed_at` | Date | apply 5 | When apply 5 took this row to check its countries against the payout list. A claim, not a result. See "The claim columns". |
+| `payout_country_check` | String | apply 5 | The payout country check posted to the thread, as plain text: each admin's country and the payee countries, with what the payout list says about each. A `Payout problem:` line names the countries where nothing known works, and a `Payout source for` line under it links each problem's source, which the payout problem emails read. Advisory. Empty means no check was posted, which is what makes the sweep idempotent. Only forms submitted since the admin country dropdowns shipped get one. |
+| `payout_checked_at` | Date | apply 5 | When the payout country check was posted. |
 | `slack_decision_claimed_at` | Date | apply 6 | When a person's Confirm in the Slack decision dialog took this row to decide on. A claim, not a result. See "The claim columns". |
 | `slack_decided_by` | String | apply 6 | The Slack user who confirmed a decision in the dialog, as `<@USERID> (name)`. Set right before apply 6 asks Open Collective to decide. |
 | `decision_email_body` | String | apply 6 | The body of the closing email as the person edited it in the Slack dialog, for this application only. Empty means the decision branch uses the template. |
 | `decision_email_for` | String | apply 6 | `approved` or `rejected`, the decision `decision_email_body` was written for. The decision branch uses the edited body only when this equals the decision Open Collective reports, so a body written for an approval never goes out with a rejection. |
+| `last_question_at` | Date | apply 6 | When a person last emailed the applicant with Ask in the Slack thread. Set only once the email was sent. The thread shows what was asked. |
+| `last_question_by` | String | apply 6 | The Slack user who sent that email, as `<@USERID> (name)`. |
 | `legal_name_check` | String | follow-up | What apply 3 last found when it checked the admins' legal names on Open Collective after the form: `complete` when every admin has one, `missing` when at least one has none, `failed` when no check of this row has ever been able to tell. A check that fails after one that could tell keeps the earlier answer. Empty before the first check. apply 6 opens Approve when this is `complete`, or as an override once `legal_name_final_call_at` is set or the stage is `escalated`. Otherwise a click by a person in `SLACK_DECIDERS` asks Open Collective at once and opens Approve when every admin has a legal name now, without writing this column, and Confirm asks again. The thread hears about each change once, and on a row with a thread, a change other than a reminder is recorded only once its thread reply landed, so a failed post is retried on the next check. A reminder is recorded once the email went out. |
 | `legal_names_missing` | Number | follow-up | How many admins had no legal name at the last check that could tell. The weekly digest shows it. No column stores the admins' names or legal names, but each check's Open Collective response, legal names included, stays in that execution's saved data, and so in backups, until n8n prunes it. The same holds for apply 6's checks on the Approve click and on Confirm. |
 | `legal_names_checked_at` | Date | follow-up | When apply 3 last took this row to check its admins' legal names. A claim as well as a throttle: a row is checked again only after `LEGAL_NAME_CHECK_MINUTES`. See "The claim columns". |
@@ -90,7 +95,8 @@ The following table lists the columns of `ose_applications`:
 ### The claim columns
 
 `ai_review_claimed_at`, `form_invite_claimed_at`, `ai_summary_claimed_at`,
-`legal_names_checked_at`, and `slack_decision_claimed_at` record that a workflow run has taken a row to
+`payout_check_claimed_at`, `legal_names_checked_at`, and
+`slack_decision_claimed_at` record that a workflow run has taken a row to
 work on. Every other timestamp here records something that happened to the
 application. These columns record an intention, so read them as a lock and never
 as evidence that a review, an invitation, a summary, or a decision exists.
@@ -298,6 +304,13 @@ Not every `{{ placeholder }}` used in `automation/emails/*.md` and
   n8n environment (see `automation/infra/docker-compose.yml` and
   `automation/infra/README.md`). There is no `form_url` column and no token
   for it in this table.
+- `payout_countries`: the countries named on the `Payout problem:` line of
+  `payout_country_check`, joined for a sentence, in the payout problem emails.
+  No column stores it on its own.
+- `payout_sources`: the links on the `Payout source for` lines of
+  `payout_country_check`, one line per country, so the payout problem emails
+  say where each problem comes from. A row without one gets the link to OSE's
+  payout list. No column stores it on its own.
 - `legal_name_note`: a paragraph in the form invitation, filled only when an
   admin in `oc_admins` has no legal name on Open Collective, and empty
   otherwise. apply 3 looks each admin up right before sending and passes on

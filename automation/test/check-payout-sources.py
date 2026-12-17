@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Tests for the parsers in automation/scripts/check-payout-sources.py, on text shaped like the sources.
+
+    python3 -B automation/test/check-payout-sources.py
+"""
+from __future__ import annotations
+
+import datetime as dt
+import importlib.util
+import json
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("sources", ROOT / "automation/scripts/check-payout-sources.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+names = json.loads((ROOT / "automation/data/countries.json").read_text(encoding="utf-8"))["countries"]
+by_name = {name.lower(): code for code, name in names.items()}
+failures = 0
+
+
+def expect(label, got, want):
+    global failures
+    if got == want:
+        print(f"ok   {label}")
+    else:
+        print(f"FAIL {label}: got {got!r}, want {want!r}")
+        failures += 1
+
+
+wise = ("Countries and regions we don't support There are some places where we don’t offer our services: "
+        "Afghanistan, Congo, Democratic Republic of the Congo, Republic of South Sudan, Sudan, Yemen, and the "
+        "Ukraine regions: Crimea, Donetsk. If you're in one of the places")
+listed, occupied = mod.wise_unsupported(wise)
+expect("Wise names every unsupported country", {mod.code_for(n, by_name) for n in listed},
+       {"AF", "CG", "CD", "SS", "SD", "YE"})
+expect("Wise names the occupied regions of Ukraine", occupied, True)
+try:
+    mod.wise_unsupported("A page that changed its wording.")
+    print("FAIL a missing Wise sentence is reported: it parsed")
+    failures += 1
+except ValueError:
+    print("ok   a missing Wise sentence is reported")
+
+eu = ("ANNEX High-risk third countries I. High-risk third countries which have ... No High-risk third country "
+      "1 Afghanistan 2 Côte d’Ivoire 3 Democratic Republic of the Congo 4 Monaco ▼B II. High-risk "
+      "third countries ... No High-risk third country 1 Iran III. High-risk ... No High-risk third country "
+      "1 Democratic People's Republic of Korea (DPRK) ▼M12 IV. High-risk third countries ... "
+      "No High-risk third country 1 Russian Federation")
+expect("the EU annex names every country", {mod.code_for(n, by_name) for n in mod.eu_annex_names(eu)},
+       {"AF", "CI", "CD", "MC", "IR", "KP", "RU"})
+
+notice = """<h4 id="jurisdictions-under-increased-monitoring">Jurisdictions under Increased Monitoring</h4>
+<ul>
+  <li>Angola</li>
+  <li>British Virgin Islands</li>
+  <li>Lao PDR</li>
+  <li>South Sudan</li>
+</ul>
+<h4 id="high-risk-jurisdictions-subject-to-a-call-for-action">High-Risk Jurisdictions subject to a Call for Action</h4>
+<ul>
+  <li>Democratic People’s Republic of Korea</li>
+  <li>Iran</li>
+</ul>
+<p>The following are also subject to financial sanctions measures:</p>
+<ul>
+  <li>Haiti</li>
+</ul>"""
+lists = mod.notice_lists(notice)
+expect("the notice's grey list, aliases included", {mod.code_for(n, by_name) for n in lists["grey"]},
+       {"AO", "VG", "LA", "SS"})
+expect("the notice's black list, and not the sanctions list after it",
+       {mod.code_for(n, by_name) for n in lists["black"]}, {"KP", "IR"})
+try:
+    mod.notice_lists("<p>A notice laid out differently.</p>")
+    print("FAIL a notice without its lists is reported: it parsed")
+    failures += 1
+except ValueError:
+    print("ok   a notice without its lists is reported")
+
+# The FATF's own pages, laid out as the Internet Archive saved them: countries in headings
+# or in bold, a heading of the section, and the countries just removed further down.
+grey_page = """<html><head><title>Jurisdictions under Increased Monitoring \u2013 30 October 2026</title></head>
+<body><p>Country <a href="/c/Angola.html">Angola</a>, <a href="/c/Monaco.html">Monaco</a></p>
+<h3><i><b>angola</b></i></h3><p>Angola made progress.</p>
+<h2>Kuwait</h2><p>Kuwait committed to an action plan, unlike Iran.</p>
+<h3>virgin islands (uk)</h3><b>Statement from June 2026</b>
+<h3>Jurisdictions No Longer subject to Increased Monitoring By The FATF</h3>
+<h3>Monaco</h3><h3>Related materials</h3><h3>Bolivia</h3></body></html>"""
+date, listed = mod.fatf_page_lists(grey_page)
+expect("the FATF grey list page gives its date", date, dt.date(2026, 10, 30))
+expect("the FATF grey list is read from headings, not body text, and stops before the removed",
+       {mod.code_for(n, by_name) for n in listed} - {None}, {"AO", "KW", "VG"})
+black_page = """<title>High-Risk Jurisdictions subject to a Call for Action - 30 October 2026</title>
+<h2>Jurisdictions subject to a FATF call on its members to apply countermeasures</h2>
+<h3>&nbsp;</h3><h3><i><b>Democratic People&#39;s Republic of Korea (DPRK)</b></i></h3><h3><i><b>Iran</b></i></h3>
+<p><i style="font-size: 28.0px;"><b>Myanmar</b></i></p><p>In February 2020, Myanmar committed.</p>
+<h3>Related materials</h3><b>Albania</b>"""
+date, listed = mod.fatf_page_lists(black_page)
+expect("the FATF black list includes a jurisdiction named only in bold",
+       {mod.code_for(n, by_name) for n in listed} - {None}, {"KP", "IR", "MM"})
+for label, page in (("without a date", "<title>Jurisdictions</title><h3>Related materials</h3>"),
+                    ("without a place to stop", "<title>List - 30 October 2026</title><h3>Kenya</h3>")):
+    try:
+        mod.fatf_page_lists(page)
+        print(f"FAIL a FATF page {label} is reported: it parsed")
+        failures += 1
+    except ValueError:
+        print(f"ok   a FATF page {label} is reported")
+
+# The YAML editor, on a copy of the committed list.
+import yaml  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "automation/scripts"))
+from payout_list_edit import Editor  # noqa: E402
+
+TODAY = dt.date(2027, 1, 4)
+original = (ROOT / "automation/data/payout-countries.yaml").read_text(encoding="utf-8")
+
+
+def edited(method, **kwargs):
+    editor = Editor(original)
+    ok = getattr(editor, method)(**kwargs)
+    return ok, editor.text(), yaml.safe_load(editor.text())
+
+
+ok, text, doc = edited("set_risk", code="KE", name="Kenya", tag="fatf-monitoring", present=False)
+expect("a tag leaves a country with other tags", (ok, doc["countries"]["KE"].get("risk_lists")), (True, ["eu-high-risk"]))
+expect("only that line changes", sum(a != b for a, b in zip(original.split("\n"), text.split("\n"))), 1)
+expect("every comment stays", [l for l in text.split("\n") if l.lstrip().startswith("#")],
+       [l for l in original.split("\n") if l.lstrip().startswith("#")])
+ok, text, doc = edited("set_risk", code="BA", name="Bosnia and Herzegovina", tag="fatf-monitoring", present=False)
+expect("a country left with nothing is removed", (ok, "BA" in doc["countries"]), (True, False))
+ok, text, doc = edited("set_risk", code="ZM", name="Zambia", tag="fatf-monitoring", present=True)
+lines = text.split("\n")
+expect("a new country is added to the risk section, in code order",
+       (ok, doc["countries"]["ZM"], lines[lines.index('  "ZM": {name: Zambia, risk_lists: [fatf-monitoring]}') - 1]),
+       (True, {"name": "Zambia", "risk_lists": ["fatf-monitoring"]}, '  "VU": {name: Vanuatu, risk_lists: [eu-high-risk]}'))
+ok, text, doc = edited("set_risk", code="CI", name="Côte d'Ivoire", tag="fatf-monitoring", present=True)
+expect("tags keep their order and names with an apostrophe survive",
+       (ok, doc["countries"]["CI"]), (True, {"name": "Côte d'Ivoire", "risk_lists": ["fatf-monitoring", "eu-high-risk"]}))
+ok, text, doc = edited("set_risk", code="DE", name="Germany", tag="eu-high-risk", present=True)
+expect("a country written as a block is left for a person", (ok, text == original), (False, True))
+ok, text, doc = edited("set_wise_blocked", code="KE", name="Kenya", present=True, today=TODAY)
+expect("Wise stops serving a risk-listed country: it moves to the Wise section with its tags",
+       (ok, doc["countries"]["KE"]["routes"]["wise"]["checked"], doc["countries"]["KE"]["risk_lists"],
+        text.index('"KE"') < text.index("# On a risk list only")),
+       (True, TODAY, ["fatf-monitoring", "eu-high-risk"], True))
+ok, text, doc = edited("set_wise_blocked", code="FR", name="France", present=True, today=TODAY)
+expect("Wise stops serving a country with a confirmed route: left for a person", (ok, text == original), (False, True))
+ok, text, doc = edited("set_wise_blocked", code="SY", name="Syria", present=False, today=TODAY)
+expect("Wise serves a country again: it keeps its tags and moves to the risk section",
+       (ok, doc["countries"]["SY"], text.index('"SY"') > text.index("# On a risk list only")),
+       (True, {"name": "Syria", "risk_lists": ["fatf-monitoring", "eu-high-risk"]}, True))
+ok, text, doc = edited("set_wise_blocked", code="CU", name="Cuba", present=False, today=TODAY)
+expect("Wise serves an untagged country again: the line goes", (ok, "CU" in doc["countries"]), (True, False))
+ok, text, doc = edited("set_wise_blocked", code="UA-OCCUPIED", name="Ukraine (occupied regions)", present=False,
+                       today=TODAY)
+expect("the occupied regions, a block, are left for a person", ok, False)
+ok, text, doc = edited("set_wise_blocked", code="VN", name="Vietnam", present=True, today=TODAY)
+lines = text.split("\n")
+at = next(i for i, l in enumerate(lines) if l.startswith('  "VN"'))
+expect("a code after a block entry goes after the whole block",
+       (ok, doc["countries"]["UA-OCCUPIED"]["routes"]["wise"]["status"], lines[at - 1].strip().startswith("note:"),
+        lines[at + 1].startswith('  "YE"')), (True, "blocked", True, True))
+editor = Editor(original)
+expect("reviewed_at moves", (editor.set_reviewed(TODAY), yaml.safe_load(editor.text())["reviewed_at"]), (True, TODAY))
+editor = Editor(original)
+moved = editor.set_source("fatf-monitoring", TODAY, "https://www.fatf-gafi.org/x.html")
+source = yaml.safe_load(editor.text())["sources"]["fatf-monitoring"]
+expect("a source moves its date and link, and keeps its note",
+       (moved, source["url"], source["checked"], source["note"].startswith("The Internet Archive's newest copy")),
+       (True, "https://www.fatf-gafi.org/x.html", TODAY, True))
+
+if failures:
+    print(f"{failures} case(s) failed")
+    sys.exit(1)

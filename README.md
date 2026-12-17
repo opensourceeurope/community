@@ -59,6 +59,12 @@ The applicant then receives an email with the outcome. A Collective that moves
 to another fiscal host instead ends the application without one, because OSE
 decided nothing.
 
+A third button, Ask the applicant, emails the applicant a question without
+deciding anything. The person edits the subject and the text and confirms
+before it is sent, and the thread shows what was asked. When OSE may not be
+able to pay people in a country the application names, Ask starts from an email
+that explains why, and so does the approval email.
+
 The OSE application form is step 2. An application on Open Collective carries
 the Collective's description, its links, and a short message. The form collects
 the following details that OSE needs in addition:
@@ -91,6 +97,20 @@ Both reads are advisory. Neither one recommends an approval or a rejection, and
 a person makes the decision. The workflows run on
 [n8n](https://n8n.io), self-hosted on a European virtual server.
 
+After a submission, reviewers also see whether OSE can pay the admins and the
+people the project plans to pay, country by country. The same model reads
+which countries the payees are in from the applicant's free-text answer, and
+returns country codes, not a verdict. The rest comes from
+[`automation/data/payout-countries.yaml`](automation/data/payout-countries.yaml),
+built from what OSE knows works and public sources: Wise's help pages, the EU
+list of high-risk third countries, and the FATF lists. Where OSE may not be able
+to pay, such as India and Bangladesh, where Wise refuses OSE, the message says so
+first, with what does not work and what may. A weekly
+check compares the list with those sources and proposes corrections in a pull
+request, which a person merges. Like the reads above, it is advisory and tells
+the applicant nothing. "Payout countries" in the
+[automation README](automation/README.md#payout-countries) explains it in full.
+
 Every update about every application appears in one Slack channel. The first
 message about an application starts a thread. Every later step replies in that
 thread with one of the following:
@@ -101,7 +121,9 @@ thread with one of the following:
 - The escalation
 - The answers
 - The summary
-- The Approve and Reject buttons
+- Whether OSE can pay the admins and payees in their countries
+- The Approve, Reject and Ask the applicant buttons
+- Every question emailed with Ask
 - Who decided
 - The outcome
 

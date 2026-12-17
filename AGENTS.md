@@ -119,10 +119,13 @@ The following rules are specific to OSE and add to that skill:
   `SLACK_DECIDERS` means nobody. The button carries only the slug and the dialog
   shows only the row. Confirm claims the row and re-checks the application is
   pending on Open Collective before deciding. It asks Open Collective with no
-  `message`, so OSE's only email is the one apply 1a or 1b sends, and that email
-  uses `decision_email_body` only when `decision_email_for` equals the decision
-  recorded. `DRY_RUN` holds that email back, never the decision or the note, so
-  rehearse apply 6 on a test Collective only.
+  `message`, so OSE's only decision email is the one apply 1a or 1b sends, and
+  that email uses `decision_email_body` only when `decision_email_for` equals the
+  decision recorded. `DRY_RUN` holds that email back, never the decision or the
+  note, so rehearse apply 6 on a test Collective only. The Ask the applicant
+  button is the one email apply 6 sends itself: the text a person in
+  `SLACK_DECIDERS` wrote and confirmed, checked against the list again on Send,
+  under `DRY_RUN` like every applicant email. It decides nothing.
 - What apply 6 saves on Open Collective, the applicant can read. The decision
   call stores the applicant's own form answers, contact details, and admin
   details in the application's `customData`, as one text value under
@@ -135,9 +138,10 @@ The following rules are specific to OSE and add to that skill:
   admins see.
 - No address column is ever given to the model. The intake review sees the
   public Open Collective page. The apply 5 summary also sees the form answers
-  and the README. Render nodes select a fixed key list, never the whole row, and
+  and the README. The apply 5 payee country request sees only the payee
+  countries answer. Render nodes select a fixed key list, never the whole row, and
   leave out `contact_email`, `applicant_email`, both `alternative_admin_*`
-  columns, `oc_admins`, and `admin_countries`. Both pass the whole user message
+  columns, `oc_admins`, and `admin_countries`. All of them pass the whole user message
   through `redactAddresses`, which strips `@` addresses and their encoded forms
   in any script, and `(at)`, `[at]`, `{at}`, and `<at>`, but not bare-word
   `name at example dot org` or a line-broken address. `check-workflows.py` check
