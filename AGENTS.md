@@ -242,8 +242,10 @@ The following rules are specific to OSE and add to that skill:
   ids to files. Replace them in git after the first deploy creates the workflows
   on a new instance, following the first-install checklist in
   `automation/infra/README.md`. A new export the deploy creates on the running
-  instance gets a new id too: add it to `MAP` in `export-workflows.py` in the
-  next pull request, or exports skip it.
+  instance gets a new id too: list its file in `NOT_YET_DEPLOYED` in
+  `export-workflows.py`, and move it to `MAP` in the next pull request. The
+  deploy follows a workflow renamed in git through `MAP`, and check 11 fails an
+  export in neither list.
 - An active workflow cannot reference an unpublished sub-workflow. n8n
   publishes a workflow only on first activation, and saving an active workflow
   needs every sub-workflow it calls published. Activating a sub-workflow first
@@ -408,6 +410,7 @@ The following rules are specific to OSE and add to that skill:
   - `$env` reads missing from `docker-compose.yml` or `automation/.env.example`
   - Model requests that skip redaction or read an address column
   - Email copy that differs from `automation/emails`
+  - An export with no entry in the id map of `export-workflows.py`
 
   `check-workflows.py` reads only the exports, so refresh them and run the
   script locally before you push.
@@ -473,8 +476,8 @@ the `new-instance` skill in `.claude/skills/` describes.
   forces a full apply, which recreates Caddy.
 - Run the infra tests before you push a change to a script.
   `automation/test/deploy-infra.sh`, `alert-slack.sh`, `backup-upload.sh`,
-  `check-workflows-env.sh`, `check-workflows-email.sh`, `check-n8n-version.py`,
-  `check-env-drift.py`, `check-inactive-workflows.py`,
+  `check-workflows-env.sh`, `check-workflows-email.sh`, `check-workflows-ids.sh`,
+  `check-n8n-version.py`, `check-env-drift.py`, `check-inactive-workflows.py`,
   `check-workflow-recovery.py`, and `sync-workflows.py` stub every external
   command. `automation/test/bootstrap-smoke.sh` and `caddy-routes.sh` need
   Docker. CI runs all of them and `tofu validate`. Each test fails loudly when a

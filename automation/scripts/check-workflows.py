@@ -8,6 +8,7 @@ Standard library only: no dependencies, no network, no n8n API key.
 """
 import argparse
 import glob
+import importlib.util
 import json
 import os
 import re
@@ -91,6 +92,14 @@ CHECKS = """\
    that prefills the closing email for editing, is held to the same files:
    each of its templates must match one, though showing a file does not
    count as sending it.
+
+11. Every export has an id in git. Each file in automation/n8n must be in MAP
+   in automation/scripts/export-workflows.py, or in NOT_YET_DEPLOYED there
+   while the deploy has not created it, and every file MAP names must exist.
+   The deploy finds a workflow by name and follows a rename only through MAP,
+   so renaming an unmapped workflow in git once stopped the sync for it while
+   the old version kept running, and an export missing from MAP is never
+   refreshed by export-workflows.py.
 """
 
 DATA_TABLE = "ose_applications"
@@ -845,6 +854,38 @@ def check_email_copy(workflows, problems, complete):
 
 # --- driver ----------------------------------------------------------------
 
+# --- check 11 --------------------------------------------------------------
+
+def check_id_map(workflows, problems, complete):
+    if not complete:
+        print("skipped check 11: it needs every export, to compare them with the id map")
+        return
+    path = repo_file("scripts", "export-workflows.py")
+    spec = importlib.util.spec_from_file_location("export_workflows", path)
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+        mapped = set(module.MAP.values())
+        pending = set(module.NOT_YET_DEPLOYED)
+    except Exception as error:
+        problems.append("export-workflows.py: check 11 cannot read MAP and "
+                        "NOT_YET_DEPLOYED from it: %s" % error)
+        return
+    exports = set(workflows)
+    for name in sorted(exports - mapped - pending):
+        problems.append("%s: not in MAP or NOT_YET_DEPLOYED in export-workflows.py. "
+                        "A rename of a workflow MAP does not name stops the deploy "
+                        "from updating it. Add its id from the editor URL to MAP, or "
+                        "the file name to NOT_YET_DEPLOYED if the deploy has not "
+                        "created it yet" % name)
+    for name in sorted(mapped & pending):
+        problems.append("%s: in both MAP and NOT_YET_DEPLOYED in export-workflows.py. "
+                        "Once it has an id, take it out of NOT_YET_DEPLOYED" % name)
+    for name in sorted((mapped | pending) - exports):
+        problems.append("%s: named in export-workflows.py, but there is no such "
+                        "export. Remove the entry, or fix the file name" % name)
+
+
 def default_directory():
     return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "n8n")
 
@@ -907,6 +948,7 @@ def main(argv):
     check_helper_copies(helpers, problems)
     check_form_prefill_field(workflows, problems, complete)
     check_email_copy(workflows, problems, complete)
+    check_id_map(workflows, problems, complete)
 
     for problem in problems:
         print(problem)

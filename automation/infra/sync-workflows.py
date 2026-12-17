@@ -8,10 +8,12 @@ working. Running the sync twice changes nothing the second time.
 An export whose name the instance does not have is created, inactive. The one
 case that looks the same and is not a new workflow is a rename: an export whose
 name changed in git matches nothing, and creating it would leave the old copy
-running beside the new one. A rename always leaves a live workflow that no
-export names, so while one exists no export is created and the run fails,
-naming it. So every workflow on the instance must have an export or be
-archived.
+running beside the new one. The id map in automation/scripts/export-workflows.py
+names each export's workflow by id, so a rename the map covers is followed: the
+workflow with that id gets the new name and keeps its id. A rename the map does
+not cover always leaves a live workflow that no export names, so while one
+exists no export is created and the run fails, naming it. So every workflow on
+the instance must have an export or be archived.
 
 It never activates or deactivates a workflow. It never adds a second workflow
 under a name the instance already has, and it never reads or writes a
@@ -25,6 +27,7 @@ on the box. Call it directly to sync a checkout somewhere else.
 import argparse
 import collections
 import glob
+import importlib.util
 import json
 import os
 import sys
@@ -45,6 +48,10 @@ EXECUTE_WORKFLOW_TYPE = "n8n-nodes-base.executeWorkflow"
 # them would report a difference no write can settle, and four of the exports
 # carry binaryMode, so every run would push them again.
 DERIVED_SETTINGS = ("binaryMode", "credentialResolverId")
+
+# The id of each export's workflow on this instance, kept for exporting.
+ID_MAP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                      "scripts", "export-workflows.py")
 
 
 class ApiError(Exception):
@@ -116,6 +123,38 @@ def check_export(path, workflow):
                 raise ApiError("%s: node %r carries %s in its %s credential. An export "
                                "names a credential by id and nothing else"
                                % (path, node["name"], extra, kind))
+
+
+def load_id_map(path):
+    """Export file name to workflow id, from the MAP in export-workflows.py."""
+    if not os.path.exists(path):
+        return {}
+    spec = importlib.util.spec_from_file_location("export_workflows", path)
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except Exception as error:
+        raise ApiError("%s: cannot read its id map: %s" % (path, error))
+    mapping = getattr(module, "MAP", {})
+    return dict((filename, workflow_id) for workflow_id, filename in mapping.items())
+
+
+def renamed(exports, live_workflows, ids):
+    """Export name to the live workflow it renames.
+
+    An export renames a workflow when no live workflow has its name and the id
+    map gives it a live, unarchived workflow whose name no export uses.
+    """
+    by_id = dict((w["id"], w) for w in live_workflows if not w.get("isArchived"))
+    live_names = set(w["name"] for w in by_id.values())
+    found = {}
+    for name, (path, _) in exports.items():
+        if name in live_names:
+            continue
+        workflow = by_id.get(ids.get(os.path.basename(path)))
+        if workflow and workflow["name"] not in exports:
+            found[name] = workflow
+    return found
 
 
 def list_workflows(base, key):
@@ -195,6 +234,9 @@ def main():
                         help="instance base URL, without /api/v1 (default: $N8N_API_URL)")
     parser.add_argument("--dry-run", action="store_true",
                         help="report what would change, and change nothing")
+    parser.add_argument("--id-map", default=ID_MAP,
+                        help="file whose MAP gives each export's workflow id, used to "
+                        "follow a rename (default: %(default)s)")
     arguments = parser.parse_args()
 
     base = arguments.base_url.rstrip("/")
@@ -204,6 +246,7 @@ def main():
 
     try:
         exports = load_exports(arguments.dir)
+        ids = load_id_map(arguments.id_map)
         live_workflows = list_workflows(base, key)
     except ApiError as error:
         sys.exit("error: %s" % error)
@@ -213,10 +256,19 @@ def main():
         if not workflow.get("isArchived"):
             by_name[workflow["name"]].append(workflow)
 
-    # A live workflow no export names is what a rename in git leaves behind, so
-    # creating anything while one exists could start a second copy of a stage.
+    # A rename in git is followed when the id map names the old workflow. It
+    # keeps its id, so its callers, its webhook and its active state stay.
+    renames = renamed(exports, live_workflows, ids)
+    for name, workflow in renames.items():
+        by_name[name].append(workflow)
+    renamed_ids = set(w["id"] for w in renames.values())
+
+    # A live workflow no export names is what a rename the id map does not
+    # cover leaves behind, so creating anything while one exists could start a
+    # second copy of a stage.
     unexported = sorted(w["name"] for w in live_workflows
-                        if not w.get("isArchived") and w["name"] not in exports)
+                        if not w.get("isArchived") and w["name"] not in exports
+                        and w["id"] not in renamed_ids)
 
     verb = "would update" if arguments.dry_run else "updated"
     counts = collections.Counter()
@@ -242,9 +294,11 @@ def main():
                 problems.append("%s: no workflow named %r on the instance, and it was not "
                                 "created because the instance has workflows no export "
                                 "names: %s. If one is this workflow under its old name, "
-                                "give it the new name in the n8n UI and the next run "
-                                "updates it. Archive one nobody needs"
-                                % (label, name, ", ".join(repr(n) for n in unexported)))
+                                "map its id to %s in automation/scripts/"
+                                "export-workflows.py, or give it the new name in the n8n "
+                                "UI, and the next run updates it. Archive one nobody needs"
+                                % (label, name, ", ".join(repr(n) for n in unexported),
+                                   label))
                 counts["failed"] += 1
                 continue
             if arguments.dry_run:
@@ -274,6 +328,8 @@ def main():
         detail = ", ".join(changed)
         if nodes:
             detail += " (%d: %s)" % (len(nodes), ", ".join(nodes))
+        if live["name"] != name:
+            detail += ", renamed from %r" % live["name"]
         print("  %s  %s  [%s]  %s" % (verb, label, state, detail))
         if arguments.dry_run:
             counts["changed"] += 1

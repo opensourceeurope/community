@@ -819,7 +819,7 @@ what the deploy never does to a workflow, and what stops it:
 |---|---|
 | Activates or deactivates a workflow | `active` is read-only in the public API, and the deploy key needs no activation scope |
 | Adds a second workflow under a name the instance already has | It matches by name and updates the workflow it matched |
-| Creates a second copy of a workflow renamed in git | It creates a new export only while every live workflow has an export, as in [An export the instance does not have](#an-export-the-instance-does-not-have) |
+| Creates a second copy of a workflow renamed in git | It follows a rename through the id map, and otherwise creates a new export only while every live workflow has an export, as in [An export the instance does not have](#an-export-the-instance-does-not-have) |
 | Reads or writes a credential | An export names a credential by id, and the script never calls the credential endpoints |
 | Deploys a branch or local edits | It stops unless the checkout is on `main` and clean |
 
@@ -1001,21 +1001,30 @@ python3 ~/community/automation/infra/check-inactive-workflows.py ~/community
 A rename is the one case where an export looks new but is not. Change a
 workflow's `name` in git and the export matches nothing on the instance, while
 the old workflow keeps running under the old name. Creating the export then
-would leave two copies of one stage, both on their schedules. A rename always
-leaves a live workflow that no export names. While the instance has one, the
-deploy creates nothing, reports the export as failed, and names the workflows
-it could not match. So every workflow on the instance must have an export or be
-archived, and outside a rename that list is empty. To fix a rename, give the
-old workflow its new name in the n8n UI, and the next run updates it in place
-and keeps its id. Or archive a workflow nobody needs.
+would leave two copies of one stage, both on their schedules. So the deploy
+looks the export's file up in the id map in
+[`automation/scripts/export-workflows.py`](../scripts/export-workflows.py). When
+the map names a live workflow that no export names, the deploy gives that
+workflow the new name and updates it in place. It keeps its id, its webhook, and
+whether it runs.
+
+A rename the map does not cover still leaves a live workflow that no export
+names. While the instance has one, the deploy creates nothing, reports the
+export as failed, and names the workflows it could not match. So every workflow
+on the instance must have an export or be archived, and outside such a rename
+that list is empty. To fix one, add the workflow's id to the map, or give the
+old workflow its new name in the n8n UI. The next run updates it in place. Or
+archive a workflow nobody needs.
 
 An Execute Workflow node names its target by id, and so does each workflow's
 `errorWorkflow` setting. A new workflow that something calls therefore needs
 that id in git. Read the id from the workflow's URL in the editor, put it in
 the caller's export, and add it to the map in
 [`automation/scripts/export-workflows.py`](../scripts/export-workflows.py).
-Otherwise the next export skips the file. A workflow nothing calls only needs
-the map.
+Otherwise the next export skips the file, and a later rename stops the deploy.
+A workflow nothing calls only needs the map. Until the deploy has created a
+new workflow, list its file in `NOT_YET_DEPLOYED` in the same file. Check 11 of
+`check-workflows.py` fails an export in neither list.
 
 ## Alerts when the box fails
 
@@ -2494,7 +2503,7 @@ in this repository. Put the account credentials in the shared vault.
 | `deploy.sh` stops with `the n8n API at … did not answer` | n8n took longer than two minutes to boot after a restart, by the deploy or by an update to Docker, or failed to start | Read `docker compose logs --tail=50 n8n`. Any infra change is already applied, so the next run only syncs the workflows |
 | A backup prints `backup.log is not writable` | The old backup unit left a log owned by root | `sudo chown debian: ~/backups/backup.log`, or run `bootstrap.sh units`, which fixes it |
 | Backup log ends with `upload ... failed` | The upload key, the bucket name or its preferred project is wrong in `backup.env` | Check the settings in `~/.config/ose-backup/backup.env`. `AccessDenied` means the key's preferred project is not `ose-n8n-backups` |
-| `deploy.sh` reports `no workflow named … and it was not created` | The instance has a workflow no export names, usually one whose `name` changed in git | Give it the new name in the n8n UI, or archive it, as in [An export the instance does not have](#an-export-the-instance-does-not-have) |
+| `deploy.sh` reports `no workflow named … and it was not created` | The instance has a workflow no export names, usually one whose `name` changed in git and whose id is not in the map in `export-workflows.py` | Add its id to the map, give it the new name in the n8n UI, or archive it, as in [An export the instance does not have](#an-export-the-instance-does-not-have) |
 | The same workflow reports `updated` on every deploy run | It is being edited in the n8n UI, and each run puts the exported version back over the edit | Export the instance's version with `automation/scripts/export-workflows.py` and open a pull request for it |
 | Disk filling | Execution history unpruned | Check `EXECUTIONS_DATA_PRUNE=true` and `EXECUTIONS_DATA_MAX_AGE` |
 | A deploy or backup failed and no Slack alert arrived | `~/.slack-bot-token` is missing or readable by others, or the bot is not in `SLACK_CHANNEL` | Read `journalctl -u ose-alert@{UNIT}.service` |

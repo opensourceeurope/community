@@ -112,6 +112,8 @@ if [ "$pull" = true ]; then
     src="$tmp/$INFRA"
     CHECK="$tmp/automation/scripts/check-workflows.py"
     TABLE="$tmp/automation/scripts/create-data-table.py"
+    # The sync follows renames through the id map, so it reads the new one.
+    sync_args+=(--id-map "$tmp/automation/scripts/export-workflows.py")
   else
     git -C "$REPO" merge --ff-only --quiet "origin/$BRANCH"
     say "fast-forwarded ${before:0:8} to ${after:0:8}:"
