@@ -963,21 +963,6 @@
               }
             },
             "countries": {
-              "DE": {
-                "name": "Germany",
-                "routes": {
-                  "wise": {
-                    "status": "ok",
-                    "evidence": "confirmed",
-                    "checked": "2026-12-15"
-                  },
-                  "paypal": {
-                    "status": "ok",
-                    "evidence": "confirmed",
-                    "checked": "2026-12-15"
-                  }
-                }
-              },
               "BD": {
                 "name": "Bangladesh",
                 "routes": {
@@ -1019,16 +1004,6 @@
                     "status": "unknown",
                     "evidence": "untried",
                     "note": "Slow, and with high fees."
-                  }
-                }
-              },
-              "BR": {
-                "name": "Brazil",
-                "routes": {
-                  "wise": {
-                    "status": "ok",
-                    "evidence": "confirmed",
-                    "checked": "2026-12-15"
                   }
                 }
               },
@@ -1354,6 +1329,12 @@
           "slack_channel_id": "C0123",
           "slack_thread_ts": "1765800000.000300",
           "admin_countries": "Lee (@lee): Nigeria"
+        },
+        {
+          "slug": "free-text-admins",
+          "slack_channel_id": "C0123",
+          "slack_thread_ts": "1765800000.000400",
+          "admin_countries": "Anna Kowalska, Poland\nJan Jansen, Iceland"
         }
       ],
       "Render payee country request": [
@@ -1368,6 +1349,10 @@
         {
           "slug": "remote-crew",
           "payee_text": "Mostly Crimea and Atlantis"
+        },
+        {
+          "slug": "free-text-admins",
+          "payee_text": ""
         }
       ],
       "Ask the model for payee countries": [
@@ -1397,7 +1382,8 @@
               }
             }
           ]
-        }
+        },
+        {}
       ]
     }
   },

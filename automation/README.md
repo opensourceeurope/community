@@ -678,8 +678,13 @@ The message names those countries first and asks the reviewer to tell the
 applicant before deciding. Wise refuses OSE in India, because OSE is a
 non-profit, and in Bangladesh, because a payout from OSE is a business transfer.
 
-A country that is not listed has no confirmed route and no restriction we know
-of. That is not the same as confirmed.
+The list holds only countries with something to tell reviewers: a route that
+does not simply work, or a risk list. A country that is not listed shows in
+Slack in green, as having no payout problem we know of, and the check refuses a
+country whose every route works. Nothing with any doubt is green. A country on
+a risk list, or with a working route beside one that is limited, untried or
+blocked, shows in yellow. The colour only helps reviewers read the message. It
+is not a verdict, and only a payout problem reaches an applicant.
 
 Countries on the FATF or EU risk lists carry tags for reviewers. A tag never
 becomes a verdict or a message to an applicant on its own. Sanctions are not in
@@ -712,7 +717,11 @@ person.
   linked sources. The edits go through
   [`payout_list_edit.py`](scripts/payout_list_edit.py), which changes only
   countries written on one line and never a country Wise would stop serving
-  while OSE pays there another way.
+  while the list gives it another route. A country the list leaves out has no
+  route listed, so when Wise stops serving it, the pull request marks it as a
+  payout problem. Its reviewer adds any other way OSE pays there before
+  merging. An edit that leaves a country with nothing to say, no tag and only
+  working routes, removes its line.
 - **Everything else goes into one open issue**, "Payout countries differ from
   their sources". That covers anything a model judged, a source that could not
   be read, a country the editor will not touch, a FATF list on which the
@@ -753,12 +762,16 @@ apply 5 posts a payout country check in each application's Slack thread. It is
 advisory and tells the applicant nothing.
 
 - Each admin's country comes from a dropdown on the form's admin page and is
-  matched exactly.
+  matched exactly. "Other or not sure" shows as unknown. When Open Collective
+  listed no admins, the form asks one free-text question instead. Those
+  answers name people, so no model reads them, and the check asks a person to
+  read them in the submission reply.
 - The payee countries are free text. A model reads the country codes out of
-  the answer, only that answer, through `redactAddresses`. A code the list does
-  not know, or an answer the model cannot read, shows as not checked, never as
-  payable. A model call that fails, or a list that cannot be read, posts
-  nothing, and a later sweep tries again. The prompt is
+  the answer, only that answer, through `redactAddresses`. A code that is not a
+  country the form knows, or an answer the model cannot read, shows as
+  unknown, never as payable. A real country the list leaves out shows as having
+  no payout problem we know of. A model call that fails, or a list that cannot
+  be read, posts nothing, and a later sweep tries again. The prompt is
   [`prompts/payee-countries.system.md`](prompts/payee-countries.system.md).
 - Only forms submitted since the admin dropdowns shipped get a check.
 
