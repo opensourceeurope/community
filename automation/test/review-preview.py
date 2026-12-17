@@ -23,7 +23,7 @@ spec = importlib.util.spec_from_file_location(
 rp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rp)
 
-PRIVATE = re.compile("[\ue000-\ue003]")
+PRIVATE = re.compile("[\ue000-\ue006]")
 failures = []
 
 
@@ -198,6 +198,47 @@ _, cells = rp.pair_cards(style_before, style_after)
 case("a button style change is a change and is named",
      not rp.same(style_before, style_after) and "beyond their text" in cells[1], cells[1])
 
+# A whitespace change right after a block boundary keeps every block in its place.
+try:
+    _, cells = rp.pair_cards(slack("", [{"type": "section", "text": {"type": "mrkdwn", "text": "one"}},
+                                        {"type": "section", "text": {"type": "mrkdwn", "text": "  two"}}]),
+                             slack("", [{"type": "section", "text": {"type": "mrkdwn", "text": "one"}},
+                                        {"type": "section", "text": {"type": "mrkdwn", "text": "two"}}]))
+    case("whitespace at the start of a block does not break the blocks",
+         cells[1].count('<div class="section">') == 2 and 'class="ws"' in cells[1], cells[1])
+except IndexError as error:
+    case("whitespace at the start of a block does not break the blocks", False, repr(error))
+
+# Bold around a bare URL is bold, and the closing asterisk stays out of the link.
+drawn = rp.mrkdwn("*see https://x.org/a now* and *https://x.org/b*")
+case("bold around a bare URL is bold",
+     "<strong>see <a href=\"https://x.org/a\"" in drawn and 'href="https://x.org/b"' in drawn
+     and "*" not in drawn, drawn)
+
+# Buttons that only swapped places are named.
+before = slack("t", [buttons("Approve", "Reject")])
+after = slack("t", [buttons("Reject", "Approve")])
+_, cells = rp.pair_cards(before, after)
+case("buttons that changed order are named", "changed order" in cells[1], cells[1])
+
+# The Builder link is the one message-preview.py writes.
+item = slack("line\n" * 2000)
+case("the Builder link matches builder-links.txt",
+     rp.builder_url(item) == rp.MESSAGE_PREVIEW.builder_url(item["text"], None))
+
+# A form run that stops on one page is retried page by page, so only that page fails.
+calls = []
+def fake(command):
+    pages = [command[i + 1] for i, arg in enumerate(command) if arg == "--page"]
+    calls.append(pages)
+    return (1, "no data for X") if "Bad page" in pages else (0, "")
+real, rp.run_live = rp.run_live, fake
+result = rp.preview_form(["Good page", "Bad page"], "/nowhere")
+rp.run_live = real
+case("a failed form run is retried page by page",
+     result == {"Good page": (0, ""), "Bad page": (1, "no data for X")} and len(calls) == 3,
+     json.dumps([calls, result]))
+
 # The form's page text keeps only what changed and a line around it.
 drawn = rp.text_diff("a\nb\nc\nd\ne\nf", "a\nb\nc\nD\ne\nf")
 case("the page text folds what did not change",
@@ -211,6 +252,10 @@ with tempfile.TemporaryDirectory() as out:
     case("the page lists every item, failures first",
          len(ids) == 6 and ids[0].startswith("render-broken-") and not PRIVATE.search(document),
          json.dumps(ids))
+    unfold = document.count('<button class="unfold"')
+    case("only an item with hidden messages gets the button that shows them",
+         unfold == sum(1 for item in items.values() if any(row["same"] for row in item["rows"]))
+         and unfold > 0, str(unfold))
     hostile = rp.page([], out, "x</script><script>alert(1)</script>", "x")
     case("a branch name cannot end the script element",
          "</script><script>alert(1)" not in open(hostile, encoding="utf-8").read())

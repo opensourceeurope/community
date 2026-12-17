@@ -403,14 +403,21 @@ above for whatever the branch changed and serves the result on 127.0.0.1 only:
 python3 automation/scripts/review-preview.py --out /tmp/review-preview --serve 8777
 ```
 
-A sidebar lists every item, grouped and marked new, changed or output unchanged,
-and the page shows one item at a time, with Previous and Next, the `j` and `k`
-keys, and a reviewed mark the browser remembers. Slack messages are drawn from
-the blocks Slack shows, emails as a mail, and form pages as screenshots. Added
-and removed words are marked inside each message, email and page text, and
-bands on the screenshots show which parts of a form page changed. Each Slack
-card keeps its Block Kit Builder link for the exact Slack picture. A changed
-node's messages that render the same are folded behind a toggle.
+It needs Docker, like the two scripts it runs. It compares with your local
+`origin/main`, so run `git fetch origin` first.
+
+A sidebar lists every item by group. A colored dot marks each item as new,
+changed, output unchanged, removed or failed. The page shows one item at a time.
+Move with Previous and Next, or with the `j` and `k` keys. A reviewed mark stays
+in the browser until a later run changes the item.
+
+The page draws Slack messages from the blocks Slack shows, emails as a mail and
+form pages as screenshots. It marks added and removed words in each message,
+email and page text. Bands on the screenshots show which parts of a form page
+changed. A note under a card names any changed field that the card does not
+draw. Each Slack card keeps its Block Kit Builder link for the exact Slack
+picture. A changed node often renders some messages that did not change, and the
+page hides them behind a button that shows them.
 
 ## Testing the admin nodes
 

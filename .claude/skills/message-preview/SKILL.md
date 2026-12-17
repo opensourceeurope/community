@@ -41,34 +41,49 @@ sent nothing for its sample.
 
 ## Show it
 
-Show the reviewer one page on localhost. It holds every message, email and form
-page the branch changed, so they need no Builder tab per message:
+Show the reviewer one page on localhost. The page holds every message, email
+and form page that the branch changed, so the reviewer opens no Builder tab per
+message. Follow these steps:
 
-1. Read the messages yourself first and fix anything wrong.
-2. Start the review page in the background (Bash `run_in_background`). It runs
-   this script and `form-preview.py` for whatever the branch changed, then serves
+1. Read the messages yourself first, and fix anything wrong.
+2. Run `git fetch origin`. The page compares with your local `origin/main`, and
+   an old copy shows changes from `main` as changes of the branch.
+3. Start the review page in the background (Bash `run_in_background`). It runs
+   this script and `form-preview.py` for what the branch changed. Then it serves
    the result on 127.0.0.1 only:
    ```bash
    python3 automation/scripts/review-preview.py --out /path/to/out --serve 8777
    ```
-3. Wait until it prints `serving http://127.0.0.1:8777/`, then run
-   `open http://127.0.0.1:8777/` and give the user the URL. If the port is taken
-   it says so: pick another, with `--serve-only` to skip the rerun.
-4. Tell them which items changed and what to look at, one line each. Quote the
-   changed line in your reply when the change is easy to miss.
-5. Leave the server running while they review, and stop it when they are done.
+   The script takes the port before it starts the containers. If the port is
+   busy, it stops at once and says so. Pick another port.
+4. Wait for the line `serving http://127.0.0.1:8777/`. Then run
+   `open http://127.0.0.1:8777/` and give the user the URL.
+5. Tell the user which items changed and what to look at, one line each. Quote
+   the changed line in your reply when the change is easy to miss.
+6. After the next change, run the script again with the same `--out` and without
+   `--serve`. The server that is still running shows the new page when the user
+   reloads it.
+7. Stop the server when the user is done.
 
-The page draws each Slack message from the blocks Slack shows, with emoji, bold,
-links, quotes and buttons. It marks added and removed words, and an added or
-removed button, on the before and after cards. Rows of a changed node that render
-the same are folded behind a toggle. Each Slack card keeps its Block Kit Builder
-link, which is the exact Slack picture. Point the user at it when a message's
-look matters, such as a long one or one with blocks the page does not draw, and
-not as the default. `builder-links.txt` still lists every link.
+The page draws each Slack message from the blocks that Slack shows, with emoji,
+bold, links, quotes and buttons. On the before and after cards it marks the
+following changes:
 
-Run this script alone, with `--node` or `--all`, for a message the branch did not
-change, or to check output in the terminal. Its own `index.html` shows raw text
-only. The review page reads the `messages.json` it writes beside it.
+- Added and removed words. A bold, italic or code span is marked as one piece.
+- An added or removed button. A note says when the buttons only changed order.
+- A field that the card does not draw, such as `thread_ts` or a button's style.
+  A note under the card names the field and both values.
+
+A changed node often renders some messages that did not change. The page hides
+them behind a button that shows them. Each Slack card keeps its Block Kit
+Builder link, which is the exact Slack picture. Point the user at the link when
+the look of a message matters, such as for a long message or for blocks that
+the page does not draw.
+
+To show a message that the branch did not change, run this script alone with
+`--node` or `--all`. Give the user each Slack message as its labeled Builder
+link from `builder-links.txt`, and never the script's own `index.html`, which
+shows raw text only.
 
 ## Change the samples
 

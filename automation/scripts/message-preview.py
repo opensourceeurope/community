@@ -19,7 +19,8 @@ Needs docker and git. Writes an index.html into --out with every message: an ema
 subject and body as the applicant gets them, a Slack message's raw text and a link that
 opens it in Slack's Block Kit Builder. Then prints that path. It also writes each Slack
 message's Builder link, one per line in the order printed, to builder-links.txt beside it,
-so a preview of Slack messages alone can open straight in Builder.
+so a preview of Slack messages alone can open straight in Builder. It writes the same
+previews as data to messages.json, which review-preview.py draws.
 """
 import argparse
 import glob

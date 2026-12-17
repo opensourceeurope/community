@@ -21,6 +21,7 @@ import functools
 import hashlib
 import html
 import http.server
+import importlib.util
 import json
 import os
 import re
@@ -28,13 +29,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRIPTS = os.path.join(ROOT, "automation", "scripts")
 FORM_EXPORT = "automation/n8n/form-ose.json"
-BUILDER = "https://app.slack.com/block-kit-builder/#"
-SECTION_LIMIT = 3000
+
+# message-preview.py, loaded as a module, so a Builder link here is built the same way as there.
+_spec = importlib.util.spec_from_file_location("message_preview", os.path.join(SCRIPTS, "message-preview.py"))
+MESSAGE_PREVIEW = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(MESSAGE_PREVIEW)
 
 # The emoji the workflows post, and a few close relatives. Any other shortcode is shown as
 # its name in a pill, so a typo stays visible rather than turning into a picture.
@@ -127,7 +130,8 @@ def spans(text, mark):
     """A mark per line, so one never runs across a line break, a quote marker or a block.
     A change of whitespace alone gets a visible sign, or nothing would show it."""
     if not text.replace(BLOCK, "").strip():
-        return f"{mark}{SPACE}{END}{text}"
+        # The sign goes after the whitespace, so a block boundary inside it stays whole.
+        return f"{text}{mark}{SPACE}{END}"
     return "\n".join(f"{mark}{line}{END}" if line.strip() and line != BLOCK else line
                      for line in text.split("\n"))
 
@@ -163,12 +167,13 @@ HELD = re.compile(HOLD + r"(\d+)" + RELEASE)
 def inline(text):
     """One line of mrkdwn, as Slack-escaped text, as HTML. Links and mentions are held
     aside while the line is styled, so bold around a link still reads as bold."""
+    text = text.replace(HOLD, "").replace(RELEASE, "")
     held = []
 
     def hold(match):
         held.append(control(match.group(1)))
         return f"{HOLD}{len(held) - 1}{RELEASE}"
-    styled = plain(LINK.sub(hold, text))
+    styled = plain(LINK.sub(hold, text), held)
     return HELD.sub(lambda match: held[int(match.group(1))], styled)
 
 
@@ -202,18 +207,15 @@ def entities(text):
     return text.replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
-def plain(text):
-    """Text outside a control sequence. Slack links a bare URL itself, so this does too,
-    and keeps the URL out of the bold and italic rules, which an underscore in it would
-    otherwise trip."""
-    out, pos = [], 0
-    for match in URL.finditer(text):
-        out.append(style(entities(text[pos:match.start()])))
-        url = match.group(0).rstrip(".,;:!?)")
-        out.append(anchor(unescape(url), html.escape(unescape(url))))
-        pos = match.start() + len(url)
-    out.append(style(entities(text[pos:])))
-    return "".join(out)
+def plain(text, held):
+    """Text outside a control sequence. Slack links a bare URL itself, so this does too.
+    The URL is held aside like a link, so an underscore in it trips no italics, and bold
+    around it still reads as bold."""
+    def hold(match):
+        url = match.group(0).rstrip(".,;:!?)*_~")
+        held.append(anchor(unescape(url), html.escape(unescape(url))))
+        return f"{HOLD}{len(held) - 1}{RELEASE}" + match.group(0)[len(url):]
+    return style(entities(URL.sub(hold, text)))
 
 
 def style(text):
@@ -337,12 +339,8 @@ def draw_buttons(block, others):
 
 
 def builder_url(item):
-    blocks = item.get("blocks")
-    if not (isinstance(blocks, list) and blocks):
-        text = str(item.get("text", ""))
-        blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": text[i:i + SECTION_LIMIT]}}
-                  for i in range(0, max(len(text), 1), SECTION_LIMIT)]
-    return BUILDER + urllib.parse.quote(json.dumps({"blocks": blocks}, ensure_ascii=False), safe="")
+    """The same Builder link message-preview.py writes to builder-links.txt."""
+    return MESSAGE_PREVIEW.builder_url(str(item.get("text", "")), item.get("blocks"))
 
 
 # ---------------------------------------------------------------- cards
@@ -382,7 +380,10 @@ def other_fields(before, after):
             and texts(before) == texts(after) and button_labels(before) == button_labels(after):
         lines.append("<li>The blocks changed beyond their text, such as a block type or a "
                      "button's style or value. Open both in Builder to compare.</li>")
-    elif "subject" not in after and after.get("blocks") and before.get("text") != after.get("text"):
+    if "subject" not in after and button_labels(before) != button_labels(after) \
+            and sorted(button_labels(before)) == sorted(button_labels(after)):
+        lines.append("<li>The buttons changed order.</li>")
+    if "subject" not in after and after.get("blocks") and before.get("text") != after.get("text"):
         lines.append("<li>The fallback <code>text</code>, which notifications show, changed.</li>")
     return f'<ul class="fields">{"".join(lines)}</ul>' if lines else ""
 
@@ -522,19 +523,32 @@ def text_diff(before, after, context=1):
     return f'<div class="pagetext">{"".join(out)}</div>'
 
 
+def run_live(command):
+    """Runs a command, printing what it prints as it goes, and returns its exit code and
+    the end of its output, which says why it failed."""
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    tail = []
+    for line in process.stdout:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        tail = (tail + [line])[-40:]
+    return process.wait(), "".join(tail)[-1500:]
+
+
 def preview_form(pages, out, export=None):
-    """Runs form-preview.py, echoing what it prints, and returns its exit code and the
-    end of its output, which says why a page failed."""
+    """Runs form-preview.py for the pages. It stops before any screenshot when one page
+    cannot be built, such as an old page reading a node today's fixture lacks, so a failed
+    run is retried one page at a time, and only the page at fault fails."""
     if not pages:
-        return 0, ""
-    command = [sys.executable, os.path.join(SCRIPTS, "form-preview.py"), "--out", out,
-               *sum((["--page", name] for name in pages), [])]
-    if export:
-        command += ["--export", export]
-    run = subprocess.run(command, capture_output=True, text=True)
-    sys.stdout.write(run.stdout)
-    sys.stderr.write(run.stderr)
-    return run.returncode, (run.stderr or run.stdout)[-1500:]
+        return {}
+    def command(names):
+        return ([sys.executable, os.path.join(SCRIPTS, "form-preview.py"), "--out", out,
+                 *sum((["--page", name] for name in names), [])]
+                + (["--export", export] if export else []))
+    code, why = run_live(command(pages))
+    if not code or len(pages) == 1:
+        return {name: (code, why) for name in pages}
+    return {name: run_live(command([name])) for name in pages}
 
 
 def parameters_text(node):
@@ -551,11 +565,10 @@ def form_items(base, out):
     before_export = os.path.join(form_dir, "form-before.json")
     if old:
         open(before_export, "w").write(git("show", f"{base}:{FORM_EXPORT}"))
-    after_code, after_why = preview_form(
-        [name for name in names if name in new and previewable(new[name])], os.path.join(form_dir, "after"))
-    before_code, before_why = preview_form(
-        [name for name in names if name in old and previewable(old[name])], os.path.join(form_dir, "before"),
-        before_export)
+    runs = {"after": preview_form([name for name in names if name in new and previewable(new[name])],
+                                  os.path.join(form_dir, "after")),
+            "before": preview_form([name for name in names if name in old and previewable(old[name])],
+                                   os.path.join(form_dir, "before"), before_export)}
     if os.path.exists(before_export):
         os.remove(before_export)
     items = []
@@ -563,8 +576,9 @@ def form_items(base, out):
         png = f"{slugify(name)}.png"
         nodes = {"before": old.get(name), "after": new.get(name)}
         cells, shown, errors, fingerprint = [], {}, [], ""
-        for side, code, why in (("before", before_code, before_why), ("after", after_code, after_why)):
+        for side in ("before", "after"):
             node = nodes[side]
+            code, why = runs[side].get(name, (0, ""))
             path = os.path.join(form_dir, side, png)
             text = os.path.join(form_dir, side, f"{slugify(name)}.txt")
             shown[side] = open(text, encoding="utf-8").read() if os.path.exists(text) else None
@@ -581,7 +595,13 @@ def form_items(base, out):
             else:
                 cells.append(f'<div class="card none">Failed to render {side}</div>')
                 errors.append(f"form-preview.py failed on the {side} side (exit {code}):\n{why}")
-        if shown["after"] is not None or shown["before"] is not None:
+        lost = [side for side in ("before", "after")
+                if nodes[side] is not None and previewable(nodes[side]) and shown[side] is None]
+        if lost:
+            # Diffing against nothing would mark the whole page as added or removed.
+            extra = (f'<p class="folded">The text on the page is not compared, because the '
+                     f'{" and ".join(lost)} side could not be rendered.</p>')
+        elif shown["after"] is not None or shown["before"] is not None:
             extra = ('<h3>Text on the page</h3>'
                      + text_diff(shown["before"] or "", shown["after"] or ""))
         else:
@@ -594,7 +614,7 @@ def form_items(base, out):
                       "status": status, "errors": errors,
                       "rows": [{"same": False, "cells": cells}], "extra": extra,
                       "fingerprint": fingerprint})
-    return items, before_code | after_code
+    return items, int(any(code for side in runs.values() for code, _ in side.values()))
 
 
 # ---------------------------------------------------------------- page
@@ -614,7 +634,6 @@ aside {{ background:var(--side); color:var(--side-fg); overflow:auto; padding:16
 aside h1 {{ font-size:15px; margin:0 16px 4px; color:#fff; overflow-wrap:anywhere; }}
 aside .sub {{ font-size:12px; margin:0 16px 12px; color:#9a9b9d; }}
 aside .progress {{ margin:0 16px 12px; font-size:12px; }}
-aside label.filter {{ display:block; margin:0 16px 12px; font-size:13px; }}
 aside h2 {{ font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:#9a9b9d; margin:16px 16px 4px; }}
 aside a {{ display:flex; gap:8px; align-items:center; padding:5px 16px; color:var(--side-fg); text-decoration:none; font-size:14px; }}
 aside a:hover {{ background:#27242c; }}
@@ -637,16 +656,18 @@ main {{ overflow:auto; padding:0 32px 48px; }}
 .item.show {{ display:block; }}
 .head {{ display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; margin-bottom:4px; }}
 .head h2 {{ margin:0; font-size:20px; }}
-.badge {{ font-size:12px; padding:2px 8px; border-radius:10px; color:#fff; }}
+.badge {{ font-size:12px; padding:2px 8px; border-radius:10px; }}
 .files {{ color:var(--muted); font-size:13px; margin-bottom:16px; }}
 .error {{ color:#e01e5a; white-space:pre-wrap; }}
+.head .badge {{ color:#fff; }}
 .cols {{ display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px; }}
 .colhead {{ font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin-bottom:-8px; }}
 h3 {{ font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:8px 0; font-weight:600; }}
 .row.same {{ display:none; }}
-body.all .row.same {{ display:grid; opacity:.6; }}
+.item.open .row.same {{ display:grid; opacity:.6; }}
 .folded {{ color:var(--muted); font-size:13px; margin:0 0 16px; }}
-body.all .folded.rows {{ display:none; }}
+button.unfold {{ font:inherit; font-size:13px; margin-left:8px; padding:2px 10px; border-radius:6px;
+  border:1px solid var(--line); background:var(--panel); cursor:pointer; }}
 .card {{ background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 16px; min-width:0; }}
 .card.none {{ color:var(--muted); font-style:italic; display:flex; align-items:center; justify-content:center; min-height:60px; }}
 .slack .who {{ display:flex; gap:8px; align-items:center; margin-bottom:4px; }}
@@ -694,8 +715,7 @@ del {{ background:var(--del); color:var(--del-fg); border-radius:2px; }}
 <h1>Review: {branch}</h1>
 <p class="sub">Before is {base_label}. After is this checkout.</p>
 <p class="progress"><span id="done">0</span> of {count} reviewed</p>
-<label class="filter"><input type="checkbox" id="all"> Show messages that did not change</label>
-<p class="legend"><ins>added</ins> <del>removed</del> · j / k or arrows to move, r to mark reviewed</p>
+<p class="legend"><ins>added</ins> <del>removed</del> · j / k or ← → to move, r to mark reviewed</p>
 {nav}
 </aside>
 <main>
@@ -798,7 +818,16 @@ async function shots(item) {{
   const before = item.querySelector('img.before'), after = item.querySelector('img.after');
   if (!before || !after || item.dataset.marked) return;
   item.dataset.marked = '1';
-  const [a, b] = await Promise.all([rows(before), rows(after)]);
+  const note = item.querySelector('.shotnote');
+  let a, b;
+  try {{
+    [a, b] = await Promise.all([rows(before), rows(after)]);
+  }} catch (error) {{
+    // A page opened as a file cannot read its own images. Served from 127.0.0.1 it can.
+    if (note) note.textContent = 'Could not compare the screenshots (' + error.message
+      + '). Open the page from its 127.0.0.1 address, not as a file.';
+    return;
+  }}
   const [gone, added] = unmatched(runs(a), runs(b));
   for (const [img, changed, kind] of [[before, gone, 'del'], [after, added, 'ins']]) {{
     const height = img.naturalHeight, merged = [];
@@ -814,7 +843,6 @@ async function shots(item) {{
       img.parentElement.appendChild(band);
     }}
   }}
-  const note = item.querySelector('.shotnote');
   if (note) note.textContent = (gone.length || added.length)
     ? 'Green bands on the right are new or changed, red bands on the left are gone or changed. Click a screenshot to open it full size.'
     : 'The screenshots are the same pixel for pixel.';
@@ -824,11 +852,15 @@ document.querySelectorAll('aside a').forEach(e => e.addEventListener('click', ev
 document.getElementById('prev').onclick = () => show(at - 1);
 document.getElementById('next').onclick = () => show(at + 1);
 document.getElementById('mark').onclick = mark;
-document.getElementById('all').onchange = e => document.body.classList.toggle('all', e.target.checked);
+document.querySelectorAll('button.unfold').forEach(button => button.onclick = () => {{
+  const item = button.closest('.item');
+  item.classList.toggle('open');
+  button.textContent = item.classList.contains('open') ? button.dataset.hide : button.dataset.show;
+}});
 document.addEventListener('keydown', e => {{
   if (e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === 'j' || e.key === 'ArrowRight' || e.key === 'ArrowDown') {{ e.preventDefault(); show(at + 1); }}
-  if (e.key === 'k' || e.key === 'ArrowLeft' || e.key === 'ArrowUp') {{ e.preventDefault(); show(at - 1); }}
+  if (e.key === 'j' || e.key === 'ArrowRight') {{ e.preventDefault(); show(at + 1); }}
+  if (e.key === 'k' || e.key === 'ArrowLeft') {{ e.preventDefault(); show(at - 1); }}
   if (e.key === 'r') mark();
 }});
 show(at);
@@ -846,12 +878,17 @@ def render_item(index, item):
         folded += row["same"]
         rows.append(f'<div class="cols row{" same" if row["same"] else ""}">{"".join(row["cells"])}</div>')
     note = ""
-    if item["rows"] and folded == len(item["rows"]):
-        note = ('<p class="folded rows">The node changed but every message it renders for the samples '
-                'is the same. Tick "Show messages that did not change" to see them.</p>')
-    elif folded:
-        note = (f'<p class="folded rows">{folded} message{"s" if folded != 1 else ""} from this node\'s other '
-                f'sample rows did not change and {"are" if folded != 1 else "is"} folded away.</p>')
+    if folded:
+        # Only an item with hidden messages gets the button, so it always shows something.
+        plural = "s" if folded != 1 else ""
+        button = (f'<button class="unfold" data-show="Show {folded} unchanged message{plural}" '
+                  f'data-hide="Hide them">Show {folded} unchanged message{plural}</button>')
+        if folded == len(item["rows"]):
+            note = (f'<p class="folded rows">The node changed, but every message it renders for the '
+                    f'samples is the same.{button}</p>')
+        else:
+            note = (f'<p class="folded rows">{folded} other message{plural} from this node did not '
+                    f'change and {"are" if folded != 1 else "is"} hidden.{button}</p>')
     if item["group"] == "Form" and sum('<img class=' in cell for cell in item["rows"][0]["cells"]) == 2:
         note += '<p class="folded shotnote">Comparing the screenshots…</p>'
     errors = "".join(f'<p class="error">{html.escape(str(e))}</p>' for e in item["errors"])
@@ -896,14 +933,19 @@ def script_json(value):
     return json.dumps(value).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
-def serve(out, port):
+def bind(out, port):
+    """The server, bound on 127.0.0.1 only. Bound before the run, so a busy port stops the
+    script at once rather than after the containers."""
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=out)
     try:
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
+        return http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
     except OSError as error:
-        raise SystemExit(f"cannot serve on 127.0.0.1:{port} ({error.strerror}). "
-                         "Pick another port with --serve-only --serve PORT.")
-    print(f"serving http://127.0.0.1:{port}/", flush=True)
+        raise SystemExit(f"cannot serve on 127.0.0.1:{port} ({error.strerror}). Pick another "
+                         "port, or reload the page that server already shows.")
+
+
+def serve(server):
+    print(f"serving http://127.0.0.1:{server.server_address[1]}/", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -914,19 +956,17 @@ def messages(base, out):
     """Runs message-preview.py and turns what it wrote into items."""
     target = os.path.join(out, "messages")
     shutil.rmtree(target, ignore_errors=True)
-    run = subprocess.run([sys.executable, os.path.join(SCRIPTS, "message-preview.py"),
-                          "--base", base, "--out", target], capture_output=True, text=True)
-    sys.stdout.write(run.stdout)
-    sys.stderr.write(run.stderr)
+    code, why = run_live([sys.executable, os.path.join(SCRIPTS, "message-preview.py"),
+                          "--base", base, "--out", target])
     data = os.path.join(target, "messages.json")
     if os.path.exists(data):
-        return message_items(json.load(open(data))), run.returncode
-    if run.returncode:
+        return message_items(json.load(open(data))), code
+    if code:
         # It stopped before rendering anything, such as on a missing fixture entry, which
         # must not read as "no message changed".
         return [{"group": "Slack messages", "title": "message-preview.py failed", "files": [],
-                 "status": "error", "errors": [(run.stderr or run.stdout)[-2000:]], "rows": [],
-                 "extra": "", "fingerprint": ""}], run.returncode
+                 "status": "error", "errors": [why], "rows": [],
+                 "extra": "", "fingerprint": ""}], code
     return [], 0
 
 
@@ -945,10 +985,16 @@ def main():
     if args.serve_only:
         if not os.path.exists(os.path.join(args.out, "index.html")):
             raise SystemExit(f"{args.out} holds no index.html. Run without --serve-only first.")
-        serve(args.out, args.serve or 8777)
+        serve(bind(args.out, args.serve or 8777))
         return
 
-    fork = git("merge-base", "HEAD", args.base).strip()
+    os.makedirs(args.out, exist_ok=True)
+    server = bind(args.out, args.serve) if args.serve else None
+    try:
+        fork = git("merge-base", "HEAD", args.base).strip()
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f"cannot find where this branch left {args.base}: {error.stderr.strip()} "
+                         "Run git fetch origin first.")
     branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
     if branch == "HEAD":
         branch = git("rev-parse", "--short", "HEAD").strip()
@@ -963,8 +1009,8 @@ def main():
         items += form
         failed |= form_failed
     print(page(items, args.out, branch, f"{args.base} at {fork[:7]}"))
-    if args.serve:
-        serve(args.out, args.serve)
+    if server:
+        serve(server)
     sys.exit(1 if failed else 0)
 
 
