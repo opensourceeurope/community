@@ -43,8 +43,10 @@ skill:
 python3 automation/scripts/review-preview.py --out /path/to/out --serve 8777
 ```
 
-It screenshots every form page the branch changed, before from where the branch
-left `origin/main` and after from the checkout. It marks what changed in the
+It screenshots every form page the branch changed or removed, before from where
+the branch left `origin/main` and after from the checkout. The start page and the
+endings cannot be screenshotted, so a change to one shows as a diff of its
+settings in the export. It marks what changed in the
 page's text, and with bands on the screenshots: green where the after page is
 new or different, red where the before page had something that went. A block
 that only moved is not banded. `--no-messages` leaves out the messages.

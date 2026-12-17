@@ -135,6 +135,9 @@ previews = [
     {"name": "Render broken", "files": ["a.json"], "sides": [
         {"title": "before", "present": True, "error": None, "messages": [slack("a")]},
         {"title": "after", "present": True, "error": "boom", "messages": []}]},
+    {"name": "Render new broken", "files": ["a.json"], "sides": [
+        {"title": "before", "present": False, "error": None, "messages": []},
+        {"title": "after", "present": True, "error": "boom", "messages": []}]},
     {"name": "Render mail", "files": ["a.json"], "sides": [
         {"title": "before", "present": True, "error": None,
          "messages": [{"to": "x@example.org", "subject": "s", "body": "b"}]},
@@ -149,6 +152,51 @@ case("statuses: new, changed, output unchanged, failed",
 case("an unchanged message of a changed node is folded",
      [row["same"] for row in items["Render changed"]["rows"]] == [True, False])
 case("an email node is filed under Emails", items["Render mail"]["group"] == "Emails")
+case("a new node that fails is failed, not new", items["Render new broken"]["status"] == "error")
+case("a side that failed is not shown as a message no longer posted",
+     "Could not render after" in "".join(items["Render broken"]["rows"][0]["cells"]))
+
+# A word that turned bold is marked, and the marks nest inside the page's HTML.
+_, cells = rp.pair_cards(slack("hello world"), slack("*hello* world"))
+case("a word that turned bold is marked whole",
+     "<ins><strong>hello</strong></ins>" in cells[1] and "<del>hello</del>" in cells[0], cells[1])
+
+# A change of whitespace alone shows a sign where it happened.
+_, cells = rp.pair_cards({"to": "a@example.org", "subject": "s", "body": "Dear,\n\nBye"},
+                         {"to": "a@example.org", "subject": "s", "body": "Dear,\nBye"})
+case("a whitespace-only change is visible", 'class="ws"' in cells[0], cells[0])
+drawn = rp.text_diff("Name\nEmail\nSubmit", "Name\n\nEmail\nSubmit")
+case("a blank line added to a form page is marked", 'class="ws"' in drawn, drawn)
+
+# Only web and mail links are links, and Slack's &amp; is an ampersand in the href.
+drawn = rp.mrkdwn("<javascript:alert(1)|click> <https://x.org/?a=1&amp;b=2|go> https://y.org/?c=1&amp;d=2")
+case("a javascript: target is not a link",
+     "javascript:" not in drawn and "click" in drawn, drawn)
+case("&amp; in a link target is an ampersand",
+     'href="https://x.org/?a=1&amp;b=2"' in drawn and 'href="https://y.org/?c=1&amp;d=2"' in drawn
+     and ">https://y.org/?c=1&amp;d=2<" in drawn, drawn)
+
+# Bold around a link reads as bold, as in Slack.
+drawn = rp.mrkdwn("*see <https://x.org|docs>*")
+case("bold around a link is bold", drawn.startswith("<div><strong>see <a href"), drawn)
+
+# The To line is marked when it changes.
+_, cells = rp.pair_cards({"to": "applicant@example.org", "subject": "s", "body": "b"},
+                         {"to": "dry-run@example.org", "subject": "s", "body": "b"})
+case("a changed recipient is marked", "<ins>dry" in cells[1], cells[1])
+
+# A field the card does not draw still makes the message changed, and is named.
+before = dict(slack("same"), thread_ts="1.2")
+after = slack("same")
+_, cells = rp.pair_cards(before, after)
+case("a dropped thread_ts is a change and is named",
+     not rp.same(before, after) and "<code>thread_ts</code>" in cells[1], cells[1])
+style_before = slack("t", [buttons("Go")])
+style_after = json.loads(json.dumps(style_before))
+style_after["blocks"][0]["elements"][0]["style"] = "danger"
+_, cells = rp.pair_cards(style_before, style_after)
+case("a button style change is a change and is named",
+     not rp.same(style_before, style_after) and "beyond their text" in cells[1], cells[1])
 
 # The form's page text keeps only what changed and a line around it.
 drawn = rp.text_diff("a\nb\nc\nd\ne\nf", "a\nb\nc\nD\ne\nf")
@@ -161,8 +209,11 @@ with tempfile.TemporaryDirectory() as out:
     document = open(path, encoding="utf-8").read()
     ids = json.loads(re.search(r"const ids = (\[.*?\]);", document).group(1))
     case("the page lists every item, failures first",
-         len(ids) == 5 and ids[0].startswith("render-broken-") and not PRIVATE.search(document),
+         len(ids) == 6 and ids[0].startswith("render-broken-") and not PRIVATE.search(document),
          json.dumps(ids))
+    hostile = rp.page([], out, "x</script><script>alert(1)</script>", "x")
+    case("a branch name cannot end the script element",
+         "</script><script>alert(1)" not in open(hostile, encoding="utf-8").read())
     again = rp.page(rp.message_items(previews[:1]), out, "b", "x")
     first = json.loads(re.search(r"const ids = (\[.*?\]);", open(again).read()).group(1))[0]
     previews[0]["sides"][1]["messages"] = [slack("hello")]

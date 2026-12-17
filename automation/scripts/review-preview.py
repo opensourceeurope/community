@@ -56,7 +56,12 @@ EMOJI = {
 # while the text is still plain, so the mrkdwn parser can carry them through. BLOCK stands
 # between two blocks of one Slack message while the message is diffed as one text.
 INS, DEL, END, BLOCK = "\ue000", "\ue001", "\ue002", "\ue003"
-MARKS = INS + DEL + END
+# Stands, inside a mark, for a change that is only whitespace, which would otherwise mark
+# nothing visible.
+SPACE = "\ue004"
+MARKS = INS + DEL + END + SPACE
+# Around the index of a link while the rest of its line is styled.
+HOLD, RELEASE = "\ue005", "\ue006"
 
 
 def git(*args):
@@ -66,9 +71,15 @@ def git(*args):
 
 # ---------------------------------------------------------------- what changed, marked
 
-# A Slack link or mention, an entity, an emoji shortcode and a URL are each one token, so a
-# mark never lands inside one, where it would break the emoji or the link it is in.
+# A Slack link or mention, an entity, an emoji shortcode, a URL and a run of bold, italic,
+# struck or code text are each one token, so a mark never lands inside one, where it would
+# break the emoji or the link, or mark the asterisk of a word that turned bold and not the
+# word.
 TOKEN = re.compile(r"<[^<>\n]+>|&(?:amp|lt|gt);|:[a-z+][a-z0-9_+\-]*:|https?://[^\s<>]+"
+                   r"|`[^`\n]+`"
+                   r"|(?<![\w*])\*(?!\s)[^*\n]{1,200}?(?<!\s)\*(?![\w*])"
+                   r"|(?<!\w)_(?!\s)[^_\n]{1,200}?(?<!\s)_(?!\w)"
+                   r"|(?<![\w~])~(?!\s)[^~\n]{1,200}?(?<!\s)~(?![\w~])"
                    r"|\s+|\w+|[^\w\s]")
 
 
@@ -113,7 +124,10 @@ def unified(before, after):
 
 
 def spans(text, mark):
-    """A mark per line, so one never runs across a line break, a quote marker or a block."""
+    """A mark per line, so one never runs across a line break, a quote marker or a block.
+    A change of whitespace alone gets a visible sign, or nothing would show it."""
+    if not text.replace(BLOCK, "").strip():
+        return f"{mark}{SPACE}{END}{text}"
     return "\n".join(f"{mark}{line}{END}" if line.strip() and line != BLOCK else line
                      for line in text.split("\n"))
 
@@ -131,6 +145,8 @@ def close_marks(rendered):
         elif part == END:
             if stack:
                 out.append(f"</{stack.pop()}>")
+        elif part == SPACE:
+            out.append('<span class="ws" title="whitespace or a line break changed here">↵</span>')
         else:
             out.append(part)
     out.extend(f"</{tag}>" for tag in reversed(stack))
@@ -139,20 +155,21 @@ def close_marks(rendered):
 
 # ---------------------------------------------------------------- Slack's mrkdwn
 
-LINK = re.compile(r"<([^<>]+)>")
-URL = re.compile(r"https?://[^\s<>" + MARKS + r"]+")
+LINK = re.compile(r"<([^<>\n]+)>")
+URL = re.compile(r"https?://[^\s<>" + MARKS + HOLD + RELEASE + r"]+")
+HELD = re.compile(HOLD + r"(\d+)" + RELEASE)
 
 
 def inline(text):
-    """One line of mrkdwn, as Slack-escaped text, as HTML."""
-    out = []
-    pos = 0
-    for match in LINK.finditer(text):
-        out.append(plain(text[pos:match.start()]))
-        out.append(control(match.group(1)))
-        pos = match.end()
-    out.append(plain(text[pos:]))
-    return "".join(out)
+    """One line of mrkdwn, as Slack-escaped text, as HTML. Links and mentions are held
+    aside while the line is styled, so bold around a link still reads as bold."""
+    held = []
+
+    def hold(match):
+        held.append(control(match.group(1)))
+        return f"{HOLD}{len(held) - 1}{RELEASE}"
+    styled = plain(LINK.sub(hold, text))
+    return HELD.sub(lambda match: held[int(match.group(1))], styled)
 
 
 def control(inner):
@@ -164,10 +181,18 @@ def control(inner):
         return f'<span class="mention">#{html.escape(label or "channel")}</span>'
     if target.startswith("!"):
         return f'<span class="mention">@{html.escape(target[1:].split("^")[0])}</span>'
-    return anchor(target, style(entities(label)) if label else html.escape(target))
+    return anchor(unescape(target), style(entities(label)) if label else html.escape(unescape(target)))
+
+
+def unescape(text):
+    """Slack text as the characters it stands for."""
+    return text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 
 
 def anchor(target, shown):
+    """A link, only to the web or a mail address, as Slack links nothing else."""
+    if not re.match(r"(?i)(https?://|mailto:)", target):
+        return shown
     return f'<a href="{html.escape(target, quote=True)}" target="_blank" rel="noopener">{shown}</a>'
 
 
@@ -185,7 +210,7 @@ def plain(text):
     for match in URL.finditer(text):
         out.append(style(entities(text[pos:match.start()])))
         url = match.group(0).rstrip(".,;:!?)")
-        out.append(anchor(url.replace("&amp;", "&"), html.escape(url)))
+        out.append(anchor(unescape(url), html.escape(unescape(url))))
         pos = match.start() + len(url)
     out.append(style(entities(text[pos:])))
     return "".join(out)
@@ -322,35 +347,61 @@ def builder_url(item):
 
 # ---------------------------------------------------------------- cards
 
-def slack_card(item, shown, others=None):
+def slack_card(item, shown, others=None, note=""):
     """One Slack message drawn as Slack draws it, its texts already carrying marks."""
     if not str(item.get("text", "")).strip() and not item.get("blocks"):
-        return '<div class="card slack empty">Empty message</div>'
+        return f'<div class="card slack empty">Empty message{note}</div>'
     return (f'<div class="card slack"><div class="who"><span class="avatar">OSE</span>'
             f'<strong>OSE automation</strong><span class="app">APP</span></div>'
             f'<div class="body">{draw_blocks(item, shown, others)}</div>'
             f'<a class="builder" href="{html.escape(builder_url(item))}" target="_blank" '
-            f'rel="noopener">Open in Block Kit Builder for the exact picture</a></div>')
+            f'rel="noopener">Open in Block Kit Builder for the exact picture</a>{note}</div>')
 
 
-def email_card(item, subject, body):
-    return (f'<div class="card email"><div class="meta">To: {html.escape(str(item.get("to", "")))}'
+def email_card(item, to, subject, body, note=""):
+    return (f'<div class="card email"><div class="meta">To: {close_marks(html.escape(to, quote=False))}'
             f'</div><div class="subject">{close_marks(html.escape(subject, quote=False))}</div>'
-            f'<div class="mail">{close_marks(html.escape(body, quote=False))}</div></div>')
+            f'<div class="mail">{close_marks(html.escape(body, quote=False))}</div>{note}</div>')
 
 
-def pair_cards(before, after):
+# What a card draws. Any other field that differs, such as thread_ts or a button's value,
+# is listed under the card, so a change the picture cannot show is still seen.
+DRAWN = {"text", "blocks", "subject", "body", "to"}
+
+
+def other_fields(before, after):
+    """A note naming every field outside the picture that differs, with both values."""
+    lines = []
+    for key in sorted(set(before) | set(after)):
+        if key in DRAWN or before.get(key) == after.get(key):
+            continue
+        old, new = (json.dumps(side.get(key), ensure_ascii=False)[:120] if key in side else "absent"
+                    for side in (before, after))
+        lines.append(f"<li><code>{html.escape(key)}</code>: {html.escape(old)} → {html.escape(new)}</li>")
+    if "subject" not in after and before.get("blocks") != after.get("blocks") \
+            and texts(before) == texts(after) and button_labels(before) == button_labels(after):
+        lines.append("<li>The blocks changed beyond their text, such as a block type or a "
+                     "button's style or value. Open both in Builder to compare.</li>")
+    elif "subject" not in after and after.get("blocks") and before.get("text") != after.get("text"):
+        lines.append("<li>The fallback <code>text</code>, which notifications show, changed.</li>")
+    return f'<ul class="fields">{"".join(lines)}</ul>' if lines else ""
+
+
+def pair_cards(before, after, missing=("Not posted before", "No longer posted")):
     """Cards for one message before and after, with what changed marked on both."""
     kind = "email" if "subject" in (after or before or {}) else "slack"
+    note = other_fields(before, after) if before and after else ""
     cells = []
     if kind == "email":
-        bs, as_ = str((before or {}).get("subject", "")), str((after or {}).get("subject", ""))
-        bb, ab = str((before or {}).get("body", "")), str((after or {}).get("body", ""))
+        fields = [(str((before or {}).get(key, "")), str((after or {}).get(key, "")))
+                  for key in ("to", "subject", "body")]
         if before and after:
-            bs, as_ = marked(bs, as_)
-            bb, ab = marked(bb, ab)
-        cells.append(email_card(before, bs, bb) if before else '<div class="card none">Not sent before</div>')
-        cells.append(email_card(after, as_, ab) if after else '<div class="card none">No longer sent</div>')
+            fields = [marked(old, new) for old, new in fields]
+        missing = [text.replace("posted", "sent") for text in missing]
+        cells.append(email_card(before, *(old for old, _ in fields)) if before
+                     else f'<div class="card none">{missing[0]}</div>')
+        cells.append(email_card(after, *(new for _, new in fields), note=note) if after
+                     else f'<div class="card none">{missing[1]}</div>')
         return kind, cells
     bt, at = (texts(before) if before else []), (texts(after) if after else [])
     if before and after:
@@ -360,17 +411,16 @@ def pair_cards(before, after):
         bo, ao = (button_labels(after), "del"), (button_labels(before), "ins")
     else:
         bo = ao = None
-    cells.append(slack_card(before, bt, bo) if before else '<div class="card none">Not posted before</div>')
-    cells.append(slack_card(after, at, ao) if after else '<div class="card none">No longer posted</div>')
+    cells.append(slack_card(before, bt, bo) if before else f'<div class="card none">{missing[0]}</div>')
+    cells.append(slack_card(after, at, ao, note) if after else f'<div class="card none">{missing[1]}</div>')
     return kind, cells
 
 
 def same(before, after):
+    """Whether the two are the same message in every field, drawn or not."""
     if before is None or after is None:
         return False
-    if "subject" in after:
-        return all(str(before.get(k, "")) == str(after.get(k, "")) for k in ("subject", "body", "to"))
-    return texts(before) == texts(after) and button_labels(before) == button_labels(after)
+    return json.dumps(before, sort_keys=True) == json.dumps(after, sort_keys=True)
 
 
 # ---------------------------------------------------------------- items
@@ -386,6 +436,11 @@ def message_items(previews):
         if before_side and not before_side.get("present"):
             befores = None
         errors = [side.get("error") for side in sides if side.get("error")]
+        # A side that failed to render is not a side that posts nothing.
+        missing = ("Could not render before, see the error above"
+                   if (before_side or {}).get("error") else "Not posted before",
+                   "Could not render after, see the error above"
+                   if after_side.get("error") else "No longer posted")
         rows, changed, kinds = [], 0, set()
         unchanged_only = len(sides) == 1 and after_side.get("title") == "unchanged"
         for index in range(max(len(befores or []), len(afters))):
@@ -393,42 +448,51 @@ def message_items(previews):
             after = afters[index] if index < len(afters) else None
             if unchanged_only:
                 before = after
-            kind, cells = pair_cards(before, after)
+            kind, cells = pair_cards(before, after, missing)
             kinds.add(kind)
             is_same = same(before, after)
             changed += not is_same
             rows.append({"same": is_same, "cells": cells})
-        if befores is None:
+        if errors:
+            status = "error"
+        elif befores is None:
             status = "new"
         elif not after_side.get("present", True):
             status = "removed"
-        elif errors:
-            status = "error"
         elif changed:
             status = "changed"
         else:
             status = "same"
         items.append({"group": "Emails" if kinds == {"email"} else "Slack messages",
                       "title": preview["name"], "files": preview["files"], "status": status,
-                      "errors": errors, "rows": rows, "extra": ""})
+                      "errors": errors, "rows": rows, "extra": "", "fingerprint": ""})
     return items
 
 
-def form_pages(text):
+def form_nodes(text):
+    """Every node an applicant sees a page of: the start page, each page and each ending."""
     export = json.loads(text)
-    return {node["name"]: node["parameters"] for node in export["nodes"]
-            if node["type"] == "n8n-nodes-base.form"
-            and node["parameters"].get("operation", "page") == "page"}
+    return {node["name"]: node for node in export["nodes"]
+            if node["type"] in ("n8n-nodes-base.form", "n8n-nodes-base.formTrigger")}
+
+
+def previewable(node):
+    """form-preview.py renders a page, not the start page or an ending."""
+    return (node["type"] == "n8n-nodes-base.form"
+            and node["parameters"].get("operation", "page") == "page")
 
 
 def changed_form_pages(base):
-    """Form pages whose parameters differ between the fork point and the checkout."""
+    """Form nodes whose parameters differ between the fork point and the checkout, those
+    the branch removed included, with both sides."""
     try:
-        old = form_pages(git("show", f"{base}:{FORM_EXPORT}"))
+        old = form_nodes(git("show", f"{base}:{FORM_EXPORT}"))
     except subprocess.CalledProcessError:
         old = {}
-    new = form_pages(open(os.path.join(ROOT, FORM_EXPORT)).read())
-    return [name for name in new if old.get(name) != new[name]], old
+    new = form_nodes(open(os.path.join(ROOT, FORM_EXPORT)).read())
+    names = [name for name in new if (old.get(name) or {}).get("parameters") != new[name]["parameters"]]
+    names += [name for name in old if name not in new]
+    return names, old, new
 
 
 def slugify(name):
@@ -458,49 +522,79 @@ def text_diff(before, after, context=1):
     return f'<div class="pagetext">{"".join(out)}</div>'
 
 
+def preview_form(pages, out, export=None):
+    """Runs form-preview.py, echoing what it prints, and returns its exit code and the
+    end of its output, which says why a page failed."""
+    if not pages:
+        return 0, ""
+    command = [sys.executable, os.path.join(SCRIPTS, "form-preview.py"), "--out", out,
+               *sum((["--page", name] for name in pages), [])]
+    if export:
+        command += ["--export", export]
+    run = subprocess.run(command, capture_output=True, text=True)
+    sys.stdout.write(run.stdout)
+    sys.stderr.write(run.stderr)
+    return run.returncode, (run.stderr or run.stdout)[-1500:]
+
+
+def parameters_text(node):
+    return json.dumps(node["parameters"], indent=1, ensure_ascii=False) if node else ""
+
+
 def form_items(base, out):
-    names, old = changed_form_pages(base)
+    names, old, new = changed_form_pages(base)
     if not names:
         return [], 0
     form_dir = os.path.join(out, "form")
     shutil.rmtree(form_dir, ignore_errors=True)
     os.makedirs(form_dir)
     before_export = os.path.join(form_dir, "form-before.json")
-    open(before_export, "w").write(git("show", f"{base}:{FORM_EXPORT}") if old else "")
-    failed = 0
-    pages = sum((["--page", name] for name in names), [])
-    run = subprocess.run([sys.executable, os.path.join(SCRIPTS, "form-preview.py"),
-                          "--out", os.path.join(form_dir, "after"), *pages])
-    failed |= run.returncode
-    existing = sum((["--page", name] for name in names if name in old), [])
-    if existing:
-        run = subprocess.run([sys.executable, os.path.join(SCRIPTS, "form-preview.py"),
-                              "--export", before_export,
-                              "--out", os.path.join(form_dir, "before"), *existing])
-        failed |= run.returncode
-    os.remove(before_export)
+    if old:
+        open(before_export, "w").write(git("show", f"{base}:{FORM_EXPORT}"))
+    after_code, after_why = preview_form(
+        [name for name in names if name in new and previewable(new[name])], os.path.join(form_dir, "after"))
+    before_code, before_why = preview_form(
+        [name for name in names if name in old and previewable(old[name])], os.path.join(form_dir, "before"),
+        before_export)
+    if os.path.exists(before_export):
+        os.remove(before_export)
     items = []
     for name in names:
         png = f"{slugify(name)}.png"
-        cells, shown = [], {}
-        for side, missing in (("before", "Not on the form before"), ("after", "Failed to render")):
+        nodes = {"before": old.get(name), "after": new.get(name)}
+        cells, shown, errors, fingerprint = [], {}, [], ""
+        for side, code, why in (("before", before_code, before_why), ("after", after_code, after_why)):
+            node = nodes[side]
             path = os.path.join(form_dir, side, png)
             text = os.path.join(form_dir, side, f"{slugify(name)}.txt")
             shown[side] = open(text, encoding="utf-8").read() if os.path.exists(text) else None
             if os.path.exists(path):
                 src = html.escape(f"form/{side}/{png}")
+                fingerprint += hashlib.sha1(open(path, "rb").read()).hexdigest()
                 cells.append(f'<div class="card shot"><a href="{src}" target="_blank">'
                              f'<img class="{side}" src="{src}" alt=""></a></div>')
+            elif node is None:
+                cells.append(f'<div class="card none">{"Not on the form before" if side == "before" else "Removed from the form"}</div>')
+            elif not previewable(node):
+                cells.append('<div class="card none">form-preview.py cannot render the start page '
+                             'or an ending. Its settings are compared above.</div>')
             else:
-                cells.append(f'<div class="card none">{missing}</div>')
-        extra = ""
-        if shown["after"] is not None:
+                cells.append(f'<div class="card none">Failed to render {side}</div>')
+                errors.append(f"form-preview.py failed on the {side} side (exit {code}):\n{why}")
+        if shown["after"] is not None or shown["before"] is not None:
             extra = ('<h3>Text on the page</h3>'
-                     + text_diff(shown["before"] or "", shown["after"]))
+                     + text_diff(shown["before"] or "", shown["after"] or ""))
+        else:
+            # No picture of either side, so the export is all there is to compare.
+            extra = ('<h3>The node\'s settings in the export</h3>'
+                     + text_diff(parameters_text(nodes["before"]), parameters_text(nodes["after"])))
+        status = ("error" if errors else "new" if nodes["before"] is None
+                  else "removed" if nodes["after"] is None else "changed")
         items.append({"group": "Form", "title": name, "files": ["form-ose.json"],
-                      "status": "changed" if name in old else "new", "errors": [],
-                      "rows": [{"same": False, "cells": cells}], "extra": extra})
-    return items, failed
+                      "status": status, "errors": errors,
+                      "rows": [{"same": False, "cells": cells}], "extra": extra,
+                      "fingerprint": fingerprint})
+    return items, before_code | after_code
 
 
 # ---------------------------------------------------------------- page
@@ -590,6 +684,9 @@ a.builder {{ display:inline-block; margin-top:10px; font-size:12px; color:var(--
   white-space:pre-wrap; overflow-wrap:anywhere; margin-bottom:16px; font-size:14px; }}
 .pagetext .skip {{ color:var(--muted); font-size:12px; font-style:italic; border-top:1px dashed var(--line);
   border-bottom:1px dashed var(--line); margin:4px 0; }}
+.ws {{ font-weight:700; padding:0 2px; }}
+ul.fields {{ margin:10px 0 0; padding:8px 8px 8px 24px; font-size:12px; color:var(--muted);
+  background:#fff8e6; border:1px solid #f3dfa6; border-radius:6px; overflow-wrap:anywhere; }}
 ins {{ background:var(--ins); color:var(--ins-fg); text-decoration:none; border-radius:2px; }}
 del {{ background:var(--del); color:var(--del-fg); border-radius:2px; }}
 </style></head><body>
@@ -670,7 +767,20 @@ function unmatched(a, b) {{
   for (let i = 0; i < lo; i++) keepA[i] = keepB[i] = 1;
   for (let i = ha; i < ka.length; i++) keepA[i] = 1;
   for (let j = hb; j < kb.length; j++) keepB[j] = 1;
-  if (n && m && n * m <= 16e6) {{
+  if (n && m && n * m > 16e6) {{
+    // Too large to align exactly: match each run to the next run with the same key, so a
+    // tall page still bands only what it cannot find again rather than its whole middle.
+    const where = new Map();
+    for (let j = hb - 1; j >= lo; j--) {{ if (!where.has(kb[j])) where.set(kb[j], []); where.get(kb[j]).push(j); }}
+    let j = lo;
+    for (let i = lo; i < ha; i++) {{
+      const list = where.get(ka[i]);
+      while (list && list.length && list[list.length - 1] < j) list.pop();
+      if (list && list.length && list[list.length - 1] - j < 400) {{
+        j = list.pop(); keepA[i] = keepB[j] = 1; j++;
+      }}
+    }}
+  }} else if (n && m) {{
     const table = new Uint16Array((n + 1) * (m + 1));
     for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
       table[i * (m + 1) + j] = ka[lo + i] === kb[lo + j] ? table[(i + 1) * (m + 1) + j + 1] + 1
@@ -742,7 +852,7 @@ def render_item(index, item):
     elif folded:
         note = (f'<p class="folded rows">{folded} message{"s" if folded != 1 else ""} from this node\'s other '
                 f'sample rows did not change and {"are" if folded != 1 else "is"} folded away.</p>')
-    if item["group"] == "Form" and item["status"] == "changed":
+    if item["group"] == "Form" and sum('<img class=' in cell for cell in item["rows"][0]["cells"]) == 2:
         note += '<p class="folded shotnote">Comparing the screenshots…</p>'
     errors = "".join(f'<p class="error">{html.escape(str(e))}</p>' for e in item["errors"])
     head = '<div class="cols"><div class="colhead">Before</div><div class="colhead">After</div></div>'
@@ -750,9 +860,9 @@ def render_item(index, item):
             f'<span class="badge {item["status"]}">{LABEL[item["status"]]}</span></div>'
             f'<div class="files">{html.escape(", ".join(item["files"]))}</div>'
             f'{errors}{item["extra"]}{head if rows else ""}{note}{"".join(rows)}')
-    # The id carries a hash of what is shown, so an item a new run changed is no longer
-    # marked reviewed.
-    digest = hashlib.sha1(body.encode()).hexdigest()[:8]
+    # The id carries a hash of what is shown, screenshots included, so an item a new run
+    # changed is no longer marked reviewed.
+    digest = hashlib.sha1((body + item.get("fingerprint", "")).encode()).hexdigest()[:8]
     ident = f"{slugify(item['title'])}-{digest}"
     return ident, f'<section class="item" id="{ident}">{body}</section>'
 
@@ -776,9 +886,14 @@ def page(items, out, branch, base_label):
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, "index.html")
     open(path, "w").write(PAGE.format(
-        branch=html.escape(branch), branch_json=json.dumps(branch), base_label=html.escape(base_label),
-        count=len(items), nav="".join(nav), items="".join(sections), ids=json.dumps(ids)))
+        branch=html.escape(branch), branch_json=script_json(branch), base_label=html.escape(base_label),
+        count=len(items), nav="".join(nav), items="".join(sections), ids=script_json(ids)))
     return path
+
+
+def script_json(value):
+    """JSON that cannot end the script element it sits in, whatever a branch is named."""
+    return json.dumps(value).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
 def serve(out, port):
@@ -811,7 +926,7 @@ def messages(base, out):
         # must not read as "no message changed".
         return [{"group": "Slack messages", "title": "message-preview.py failed", "files": [],
                  "status": "error", "errors": [(run.stderr or run.stdout)[-2000:]], "rows": [],
-                 "extra": ""}], run.returncode
+                 "extra": "", "fingerprint": ""}], run.returncode
     return [], 0
 
 

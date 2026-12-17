@@ -353,7 +353,8 @@ python3 automation/scripts/form-preview.py --page "Form page 5" --out /tmp/form-
 python3 automation/scripts/form-preview.py --export /path/to/edited.json --all
 ```
 
-Each run also writes an `index.html` into `--out` that shows every PNG there.
+Each run also writes each page's visible text beside its PNG, as a `.txt` of the
+same name, and an `index.html` into `--out` that shows every PNG there.
 `--serve 8765` serves it on `127.0.0.1:8765` after the run, and `--serve-only`
 serves an existing folder without a new run.
 
