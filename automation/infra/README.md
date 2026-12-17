@@ -455,6 +455,7 @@ Set up an account with each of the following services before you start:
 | Open Collective | an admin of the host account, for its API tokens | the n8n credential `oc-host-admin` |
 | Slack | an app with a bot token, invited to the reviewers' channel | the n8n credentials `slack-bot` and `slack-signing-secret`, and `~/.slack-bot-token` on the box |
 | Proton Mail | an SMTP token for the sending address | the n8n credential `smtp-proton` |
+| OpenSanctions | an API key with credits, for screening admins against the sanctions lists | the n8n credential `opensanctions-api` |
 | a shared password vault | the encryption key, the backup decryption key and the bucket key | the vault |
 | an uptime service | an outside check on the applicant hostname | that service's account |
 
@@ -537,7 +538,7 @@ The script ends with the steps it cannot do for you. Do them in this order:
    ```
 
 5. Create the n8n credentials `oc-host-admin`, `slack-bot`,
-   `slack-signing-secret`, and `smtp-proton`, as the credential sections later
+   `slack-signing-secret`, `smtp-proton`, and `opensanctions-api`, as the credential sections later
    in this README describe. The workflows find them by those names.
 6. Set `AI_API_KEY`, `SLACK_CHANNEL`, `SMTP_FROM`, and `DRY_RUN_RECIPIENT` in
    `.env`, as in
@@ -1607,6 +1608,30 @@ Regenerate the signing secret on the app's **Basic Information** page and
 replace **Hmac Secret** in `slack-signing-secret` at once, because every click
 fails between the two. The Open Collective token rotates as in
 [Rotate the Open Collective token](#rotate-the-open-collective-token).
+
+## The OpenSanctions credential
+
+apply 3b and apply 6 screen each applying Collective's admins against the
+sanctions lists through the OpenSanctions matching API, with the credential
+`opensanctions-api`. Each request sends an admin's legal name and country code,
+nothing else. Screening counts as commercial use under the OpenSanctions
+licence, so the account needs paid credits: one credit for each admin screened.
+A request that fails costs nothing.
+
+1. Create an account on opensanctions.org with an OSE address, and buy
+   credits. Switch on the email alert for a low balance and, if offered,
+   automatic top-up. Without credits every screen fails, and Approve stays
+   blocked for every application until the balance is back.
+2. Create an API key in the account. OpenSanctions shows it once. Copy it
+   straight into n8n in the next step, and never into chat, an issue, or a
+   commit.
+3. In the n8n editor, open **Credentials**, **Create credential**, and pick
+   **Header Auth**. Rename it, by its title, to exactly `opensanctions-api`.
+   Set **Name** to `Authorization` and **Value** to `ApiKey ` followed by the
+   key, with one space between. Save. The workflows find it by that name.
+
+Confirm it by effect: the next apply 3b run that screens a row replies in its
+thread with the result, not with `Sanctions screening failed`.
 
 ## The SMTP credential
 

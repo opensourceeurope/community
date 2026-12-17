@@ -103,6 +103,10 @@ services:
       LEGAL_NAME_FIRST_REMINDER_MINUTES: ${LEGAL_NAME_FIRST_REMINDER_MINUTES:-4320}
       LEGAL_NAME_REMINDER_EVERY_MINUTES: ${LEGAL_NAME_REMINDER_EVERY_MINUTES:-10080}
       LEGAL_NAME_REMINDERS: ${LEGAL_NAME_REMINDERS:-3}
+      # How often apply 3b reads each waiting application's admins for the
+      # sanctions screen. Defaulted here so a box whose .env predates it keeps
+      # deploying.
+      SANCTIONS_CHECK_MINUTES: ${SANCTIONS_CHECK_MINUTES:-60}
       DIGEST_CRON: "${DIGEST_CRON:-0 9 * * 1,3,5}"
       DIGEST_STALE_DAYS: ${DIGEST_STALE_DAYS:-7}
       AI_API_KEY: ${AI_API_KEY}

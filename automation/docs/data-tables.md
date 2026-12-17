@@ -92,27 +92,34 @@ The following table lists the columns of `ose_applications`:
 | `legal_name_reminders` | Number | follow-up | How many legal name reminder emails went out in the current round, at most `LEGAL_NAME_REMINDERS`. A row with no address gets none, and reaches the final call by the time limit instead. |
 | `legal_name_reminded_at` | Date | follow-up | When the last legal name reminder went out. The next one, or the final call, is due `LEGAL_NAME_REMINDER_EVERY_MINUTES` later. |
 | `legal_name_final_call_at` | Date | follow-up | When apply 3 posted the final call, with the Approve and Reject buttons, one `LEGAL_NAME_REMINDER_EVERY_MINUTES` after the last reminder or at the time limit `legal_name_open_since` describes. From then on apply 6 lets Approve through without every legal name, as an override it warns about. |
+| `sanctions_check` | String | apply 3b | What apply 3b last found when it screened the admins against the sanctions lists: `clear` when no admin matched any list, `possible_match` when at least one did, `missing_name` when an admin has no legal name on Open Collective, so nobody was screened, and `failed` when the screen could not tell, such as an error from Open Collective or OpenSanctions or an answer that lacked one admin. Empty before the first screen, and empty counts as not screened. apply 6 opens Approve only when this is `clear`, or `possible_match` with every match in `sanctions_clearances`, and Confirm screens the admins again before deciding. There is no override. Never sent to the model. |
+| `sanctions_check_reason` | String | apply 3b | Why the last screen was `failed` or `missing_name`, in a few words, such as the error Open Collective or OpenSanctions gave. Never a name. Empty otherwise. |
+| `sanctions_checked_at` | Date | apply 3b | When apply 3b last took this row to screen its admins. A claim as well as a throttle: a row is read from Open Collective again only after `SANCTIONS_CHECK_MINUTES`. See "The claim columns". Reading Open Collective costs nothing. A screen, which costs an OpenSanctions credit per admin, runs only when an admin or a legal name or a country changed since the last screen that could tell, or when the row was never screened. |
+| `sanctions_screened_at` | Date | apply 3b | When the last screen that could tell ran. |
+| `sanctions_screened` | String | apply 3b | What the last screen that could tell sent, as a JSON object from each admin's Open Collective slug to a fingerprint: the SHA-256 of the admin's legal name, normalised (Unicode NFKC, lower case, spaces collapsed), a `|`, and the country code sent with it. apply 3b compares it with the admins now, to screen again only on a change. A clearance names the fingerprint it was given for. The fingerprint holds no name, but anyone with the name can recompute it, so it is personal data. Never sent to the model. |
+| `sanctions_matches` | String | apply 3b | The possible matches of the last screen that could tell, as a JSON array of `{admin, entity_id, caption, datasets, score}`: the admin's Open Collective slug, the OpenSanctions id and name of the listed person or entity, the lists it is on, and the match score. Never the admin's legal name. `[]` when the screen was clear. Never sent to the model. |
+| `sanctions_clearances` | String | apply 6 | The possible matches a person in `SLACK_DECIDERS` marked as not the same person, as a JSON array of `{admin, entity_id, fingerprint, by, reason, at}`, written by the Not the same person dialog in the Slack thread. A clearance counts only while the match, the admin, and the fingerprint are all unchanged, so a new listing, another admin, or an edited legal name needs a new one. The reason is the reviewer's own text. It stays here and in the thread, never in `customData`, the private note, or the model's input. |
 
 ### The claim columns
 
 `ai_review_claimed_at`, `form_invite_claimed_at`, `ai_summary_claimed_at`,
-`payout_check_claimed_at`, `legal_names_checked_at`, and
-`slack_decision_claimed_at` record that a workflow run has taken a row to
+`payout_check_claimed_at`, `legal_names_checked_at`, `sanctions_checked_at`,
+and `slack_decision_claimed_at` record that a workflow run has taken a row to
 work on. Every other timestamp here records something that happened to the
 application. These columns record an intention, so read them as a lock and never
 as evidence that a review, an invitation, a summary, or a decision exists.
 `ai_reviewed_at`, `form_invited_at`, `ai_summarised_at`, and `decided_at` are
 the columns that say the work was done.
 
-apply 2, apply 3, apply 5, and apply 6 each stamp their column before the
-expensive step. That step is the model call in apply 2 and apply 5, the email
-in apply 3 (the invitation, or the legal name lookup that may send a
-reminder), and the call that asks Open Collective to decide in apply 6. The
+apply 2, apply 3, apply 3b, apply 5, and apply 6 each stamp their column
+before the expensive step. That step is the model call in apply 2 and apply 5,
+the email in apply 3 (the invitation, or the legal name lookup that may send a
+reminder), the OpenSanctions screen in apply 3b, and the call that asks Open Collective to decide in apply 6. The
 stamp is a conditional update. Its filter names the value that the run has
 read, null included, so the update is a compare and swap: it matches only if
 no other run changed the value first. Of several runs that start at the same
 moment, exactly one matches the row. The rest get an empty result back and
-skip that row. apply 2, 3, and 5 skip in silence. apply 6 tells the person in
+skip that row. apply 2, 3, 3b, and 5 skip in silence. apply 6 tells the person in
 the thread that the application was already being decided. The claim stops
 the following:
 
