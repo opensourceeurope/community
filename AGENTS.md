@@ -372,7 +372,11 @@ The following rules are specific to OSE and add to that skill:
   rejects, decides, or emails anyone. Only the legal name and the country the
   form gave go to OpenSanctions, by POST, never a slug, an address, or another
   answer. No legal name goes into a column, a Slack message, or the model's
-  input, and no `sanctions_*` column reaches the model. The gate binds the
+  input, and an OpenSanctions error is recorded by its status code alone,
+  because its body can echo the query. The fingerprint in
+  `sanctions_screened` is an unkeyed hash a guessed name can be tested
+  against, so treat it as personal data. No `sanctions_*` column reaches the
+  model. The gate binds the
   Slack buttons only: a host admin can still approve on the Open Collective
   dashboard, so never describe it as more than that.
 - Timers are derived from timestamps by the scheduled runs, never from Wait

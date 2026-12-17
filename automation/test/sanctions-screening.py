@@ -220,6 +220,7 @@ def check_failed(reason_part, refused=False):
         assert reason_part in one["sanctions_check_reason"], one
         assert one["refused"] is refused, one
         assert one["sanctions_screened"] == "", "a failed screen recorded fingerprints"
+        assert ANNA_LEGAL not in json.dumps(one), "a legal name reached the recorded reason"
     return check
 
 
@@ -270,6 +271,15 @@ CASES = [
     {"case": "a refused key fails and is marked refused",
      "steps": screen_steps(row(), {"error": {"message": "402 - Payment Required", "httpCode": "402"}}),
      "check": check_failed("refused", refused=True)},
+    {"case": "an error that echoes the query keeps only the status code",
+     "steps": screen_steps(row(), {"error": {"message": f'422 - {{"detail":[{{"input":"{ANNA_LEGAL}"}}]}}',
+                                             "httpCode": "422"}}),
+     "check": check_failed("HTTP 422")},
+    {"case": "a display name spelling another admin's slug cannot set a country",
+     "steps": build_steps(row(admin_countries="Anna Example (@example-org): Iran (@anna-example): Germany\n"
+                                              "Example Org (@example-org): Other or not sure"),
+                          members(), legal_names()),
+     "check": check_request},
     {"case": "a missing legal name screens nobody",
      "steps": screen_steps(row(), {}, names=legal_names(org="  ")), "check": check_missing_name},
     {"case": "more admins than one request reads fails",
