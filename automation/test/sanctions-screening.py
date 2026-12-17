@@ -35,11 +35,16 @@ DECIDE = "decide-from-slack.json"
 
 def flow(index, steps):
     """A manual trigger, then each step in order: ("feed", name, items) is a stand-in Code
-    node returning items, ("node", export, name) a committed node."""
+    node returning items, ("node", export, name) a committed node, and ("orphan", name) a
+    stand-in never connected, for a node the one under test only asks whether it ran."""
     nodes = [{"id": "trigger", "name": "Manual", "type": "n8n-nodes-base.manualTrigger",
               "typeVersion": 1, "position": [0, 0], "parameters": {}}]
     chain = ["Manual"]
     for offset, step in enumerate(steps, start=1):
+        if step[0] == "orphan":
+            nodes.append({"id": f"orphan{offset}", "name": step[1], "type": "n8n-nodes-base.noOp",
+                          "typeVersion": 1, "position": [offset * 200, 400], "parameters": {}})
+            continue
         if step[0] == "feed":
             _, name, items = step
             nodes.append({"id": f"feed{offset}", "name": name, "type": "n8n-nodes-base.code",
@@ -289,6 +294,226 @@ CASES = [
                                            "by": "<@U1>", "reason": "born 1950", "at": "x"}]),
      "check": lambda e: len(output(e, "Render sanctions thread reply")[0]["blocks"]) == 2
      or (_ for _ in ()).throw(AssertionError("an outdated clearance hid the button"))},
+]
+
+
+# --- apply 6 ---------------------------------------------------------------------------
+
+FP_ANNA = fingerprint(ANNA_LEGAL, "Germany")
+FP_ORG = fingerprint(ORG_LEGAL, "")
+
+
+def click(action_id, user="UDECIDER"):
+    return {"kind": "click", "payload": {"type": "block_actions", "trigger_id": "T1", "user": {"id": user},
+                                          "actions": [{"action_id": action_id, "value": "sample-collective"}],
+                                          "container": {"channel_id": "C0SAMPLE", "thread_ts": "1.2"},
+                                          "message": {"thread_ts": "1.2"}}}
+
+
+def decide_row(**extra):
+    fields = {"collective_name": "Sample", "org": "OSE", "legal_name_check": "complete",
+              "form_invited_at": "2026-12-01", "form_submitted_at": "2026-12-02"}
+    fields.update(extra)
+    return row(**fields)
+
+
+def click_steps(action_id, the_row, user="UDECIDER"):
+    return [("feed", "Route by interaction", [click(action_id, user)]),
+            ("feed", "Read the clicked application", [the_row]),
+            ("orphan", "Ask Open Collective for the legal names now"),
+            ("node", DECIDE, "Render the decision dialog")]
+
+
+def dialog(execution):
+    items = output(execution, "Render the decision dialog")
+    assert len(items) == 1, items
+    return items[0]
+
+
+def check_refused(part):
+    def check(execution):
+        one = dialog(execution)
+        assert one["action"] == "refuse" and part in one["message"]["text"], one
+    return check
+
+
+def check_opens(execution):
+    one = dialog(execution)
+    assert one["action"] == "open" and one["body"]["view"]["callback_id"] == "ose_decision_edit", one
+
+
+def check_clear_dialog(execution):
+    view = dialog(execution)["body"]["view"]
+    assert view["callback_id"] == "ose_sanctions_clear", view
+    options = view["blocks"][1]["element"]["options"]
+    assert [o["value"] for o in options] == ["example-org|Q9"], options
+    meta = json.loads(view["private_metadata"])
+    assert meta == {"slug": "sample-collective", "screened_at": "2026-12-17T10:00:00.000Z"}, meta
+    assert FP_ORG not in json.dumps(view) and ORG_LEGAL not in json.dumps(view), "a fingerprint or name went to Slack"
+
+
+TWO_MATCHES = json.dumps([
+    {"admin": "anna-example", "entity_id": "NK-abc123", "caption": "Listed", "datasets": ["eu_fsf"], "score": 0.9},
+    {"admin": "example-org", "entity_id": "Q9", "caption": "Listed Org", "datasets": ["us_ofac_sdn"], "score": 0.8}])
+CLEARED_ANNA = json.dumps([{"admin": "anna-example", "entity_id": "NK-abc123", "fingerprint": FP_ANNA,
+                            "by": "<@U1> (x)", "reason": "older", "at": "x"}])
+CLEARED_BOTH = json.dumps(json.loads(CLEARED_ANNA) + [{"admin": "example-org", "entity_id": "Q9", "fingerprint": FP_ORG,
+                                                         "by": "<@U1> (x)", "reason": "other", "at": "x"}])
+MATCH_ROW = dict(sanctions_check="possible_match", sanctions_matches=TWO_MATCHES, sanctions_screened=SCREENED,
+                 sanctions_screened_at="2026-12-17T10:00:00.000Z")
+
+
+def confirmation(action="APPROVE"):
+    return {"action": action, "slug": "sample-collective", "user_id": "UDECIDER", "email": "", "note": ""}
+
+
+def pending(total=None):
+    answer = members(total=total)
+    answer["data"]["host"] = {"hostApplications": {"nodes": [{"id": "app1", "account": {"slug": "sample-collective"}}]}}
+    return answer
+
+
+def confirm_steps(the_row, answer, action="APPROVE", names=None):
+    return [("feed", "Read the confirmation", [confirmation(action)]),
+            ("feed", "Read the row to decide", [the_row]),
+            ("feed", "Find the pending application", [pending()]),
+            ("feed", "Ask for each admin's legal name", [names or legal_names()]),
+            ("node", DECIDE, "Build the screen before deciding"),
+            ("feed", "Screen the admins on OpenSanctions now", [answer]),
+            ("node", DECIDE, "Choose the pending application")]
+
+
+def chosen(execution):
+    items = output(execution, "Choose the pending application")
+    assert len(items) == 1, items
+    return items[0]
+
+
+def check_confirm_blocked(part):
+    def check(execution):
+        one = chosen(execution)
+        assert one["ok"] is False and one.get("sanctions_blocked") is True and part in one["reason"], one
+    return check
+
+
+def check_confirm_ok(execution):
+    one = chosen(execution)
+    assert one["ok"] is True, one
+
+
+def check_reject_screens_nobody(execution):
+    built_one = output(execution, "Build the screen before deciding")[0]
+    assert built_one["state"] == "skip" and built_one["request"] == {"queries": {}}, built_one
+    check_confirm_ok(execution)
+
+
+BOTH_MATCH = {"responses": {"q0": {"status": 200, "results": [dict(MATCH, id="NK-abc123")]},
+                            "q1": {"status": 200, "results": [dict(MATCH, id="Q9")]}}}
+
+
+def submission(values, user="UDECIDER", screened_at="2026-12-17T10:00:00.000Z"):
+    return {"kind": "clear", "payload": {"type": "view_submission", "user": {"id": user, "name": "ada"},
+                                          "view": {"callback_id": "ose_sanctions_clear",
+                                                   "private_metadata": json.dumps({"slug": "sample-collective",
+                                                                                   "screened_at": screened_at}),
+                                                   "state": {"values": {
+                                                       "ose_matches": {"value": {"selected_options": [{"value": v} for v in values]}},
+                                                       "ose_reason": {"value": {"value": " Born 1950, admin is 25. "}}}}}}}
+
+
+def clear_steps(sub, the_row, record=None):
+    steps = [("feed", "Route by interaction", [sub]),
+             ("node", DECIDE, "Read the clearance"),
+             ("feed", "Read the row to clear", [the_row]),
+             ("node", DECIDE, "Check the clearance")]
+    if record is not None:
+        steps += [("feed", "Record the clearance", [record]), ("node", DECIDE, "Render the clearance reply")]
+    return steps
+
+
+def check_clearance_ok(execution):
+    one = output(execution, "Check the clearance")[0]
+    assert one["ok"] is True and one["remaining"] == 0, one
+    added = json.loads(one["clearances"])
+    assert added[-1]["admin"] == "example-org" and added[-1]["entity_id"] == "Q9" and added[-1]["fingerprint"] == FP_ORG, added
+    assert added[-1]["reason"] == "Born 1950, admin is 25." and added[-1]["by"] == "<@UDECIDER> (ada)", added
+    assert one["previous"] == CLEARED_ANNA, one
+
+
+def check_clearance_refused(part):
+    def check(execution):
+        one = output(execution, "Check the clearance")[0]
+        assert one["ok"] is False and part in one["why"], one
+    return check
+
+
+def check_clearance_reply(part):
+    def check(execution):
+        text = output(execution, "Render the clearance reply")[0]["text"]
+        assert part in text, text
+    return check
+
+
+CASES += [
+    {"case": "click: Approve waits for a first screen",
+     "steps": click_steps("ose_decide_approve", decide_row()), "check": check_refused("waits for the sanctions screening")},
+    {"case": "click: an uncleared match blocks Approve",
+     "steps": click_steps("ose_decide_approve", decide_row(**MATCH_ROW, sanctions_clearances=CLEARED_ANNA)),
+     "check": check_refused("possible match")},
+    {"case": "click: every match cleared opens Approve",
+     "steps": click_steps("ose_decide_approve", decide_row(**MATCH_ROW, sanctions_clearances=CLEARED_BOTH)),
+     "check": check_opens},
+    {"case": "click: the legal name override does not open a failed screen",
+     "steps": click_steps("ose_decide_approve", decide_row(stage="escalated", legal_name_check="missing",
+                                                           legal_name_final_call_at="2026-12-10", sanctions_check="failed")),
+     "check": check_refused("could not tell")},
+    {"case": "click: Reject is never held back by the screen",
+     "steps": click_steps("ose_decide_reject", decide_row(sanctions_check="failed")), "check": check_opens},
+    {"case": "click: Not the same person lists only open matches",
+     "steps": click_steps("ose_sanctions_clear", decide_row(**MATCH_ROW, sanctions_clearances=CLEARED_ANNA)),
+     "check": check_clear_dialog},
+    {"case": "click: Not the same person needs a decider",
+     "steps": click_steps("ose_sanctions_clear", decide_row(**MATCH_ROW), user="USOMEONE"),
+     "check": check_refused("SLACK_DECIDERS")},
+    {"case": "confirm: a clear screen approves",
+     "steps": confirm_steps(decide_row(), {"responses": {"q0": no_match(), "q1": no_match()}}),
+     "check": check_confirm_ok},
+    {"case": "confirm: a match nobody cleared blocks",
+     "steps": confirm_steps(decide_row(sanctions_check="clear", sanctions_clearances=CLEARED_ANNA), BOTH_MATCH),
+     "check": check_confirm_blocked("possible match")},
+    {"case": "confirm: matches cleared for the same names approve",
+     "steps": confirm_steps(decide_row(sanctions_clearances=CLEARED_BOTH), BOTH_MATCH), "check": check_confirm_ok},
+    {"case": "confirm: a clearance for an edited name does not count",
+     "steps": confirm_steps(decide_row(sanctions_clearances=CLEARED_BOTH), BOTH_MATCH, names=legal_names(anna="Anna Other")),
+     "check": check_confirm_blocked("possible match")},
+    {"case": "confirm: a failed screen blocks",
+     "steps": confirm_steps(decide_row(), {"error": {"message": "timeout"}}), "check": check_confirm_blocked("could not tell")},
+    {"case": "confirm: a missing legal name blocks even after the final call",
+     "steps": confirm_steps(decide_row(legal_name_final_call_at="2026-12-10"), {}, names=legal_names(org="")),
+     "check": check_confirm_blocked("legal name")},
+    {"case": "confirm: a rejection screens nobody",
+     "steps": confirm_steps(decide_row(), {}, action="REJECT"), "check": check_reject_screens_nobody},
+    {"case": "clear: a decider's mark adds a clearance for the shown screen",
+     "steps": clear_steps(submission(["example-org|Q9"]), decide_row(**MATCH_ROW, sanctions_clearances=CLEARED_ANNA)),
+     "check": check_clearance_ok},
+    {"case": "clear: a newer screen refuses the mark",
+     "steps": clear_steps(submission(["example-org|Q9"], screened_at="2026-12-16T10:00:00.000Z"),
+                          decide_row(**MATCH_ROW, sanctions_clearances=CLEARED_ANNA)),
+     "check": check_clearance_refused("screened again")},
+    {"case": "clear: an already cleared match is refused",
+     "steps": clear_steps(submission(["anna-example|NK-abc123"]), decide_row(**MATCH_ROW, sanctions_clearances=CLEARED_ANNA)),
+     "check": check_clearance_refused("no longer open")},
+    {"case": "clear: someone off the list is refused",
+     "steps": clear_steps(submission(["example-org|Q9"], user="USOMEONE"), decide_row(**MATCH_ROW)),
+     "check": check_clearance_refused("SLACK_DECIDERS")},
+    {"case": "clear: the reply names who and why, escaped",
+     "steps": clear_steps(submission(["example-org|Q9"]), decide_row(**MATCH_ROW, sanctions_clearances=CLEARED_ANNA),
+                          record={"slug": "sample-collective"}),
+     "check": check_clearance_reply("Born 1950, admin is 25.")},
+    {"case": "clear: a lost compare and swap says nothing was recorded",
+     "steps": clear_steps(submission(["example-org|Q9"]), decide_row(**MATCH_ROW, sanctions_clearances=CLEARED_ANNA),
+                          record={}),
+     "check": check_clearance_reply("nothing was recorded")},
 ]
 
 

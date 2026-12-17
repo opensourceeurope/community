@@ -29,13 +29,14 @@ COMPOSE = os.path.join(ROOT, "automation", "infra", "docker-compose.yml")
 MARKER = "=== slack-decision case ==="
 
 # The nodes under test run as committed.
-REAL = ("Won the claim?", "Ask for the pending application", "Choose the pending application",
-        "Pending on Open Collective?")
+REAL = ("Won the claim?", "Ask for the pending application", "Build the screen before deciding",
+        "Choose the pending application", "Pending on Open Collective?")
 # Each of these is replaced by a Code node of the same name that returns the case's items.
 FIND = "Find the pending application"
 NAMES = "Ask for each admin's legal name"
+SCREEN = "Screen the admins on OpenSanctions now"
 FED = ("Read the confirmation", "Read the row to decide", "Claim the row for a decision",
-       FIND, NAMES)
+       FIND, NAMES, SCREEN)
 # Where the path ends: a decision goes ahead, the claim is released, or the claim was lost.
 ENDS = ("Save the email for the decision", "Release the claim",
         "Render the refused decision reply")
@@ -82,7 +83,7 @@ def workflow(index, case):
                   else feed([case["find"]]))
             nodes.append(stand_in(original, js, onError=original.get("onError"),
                                   alwaysOutputData=original.get("alwaysOutputData", False)))
-        elif name == NAMES:
+        elif name in (NAMES, SCREEN):
             nodes.append(stand_in(original, feed([case["feeds"][name]]),
                                   alwaysOutputData=original.get("alwaysOutputData", False)))
         else:
@@ -177,12 +178,16 @@ def named(b_legal_name="Admin B Legal"):
                      "a1": {"slug": "admin-b", "legalName": b_legal_name}}}
 
 
-def case(name, action, find, names, check, row=None, claimed=None):
+# OpenSanctions found nothing on either admin.
+CLEAR = {"responses": {"q0": {"status": 200, "results": []}, "q1": {"status": 200, "results": []}}}
+
+
+def case(name, action, find, names, check, row=None, claimed=None, screen=None):
     return {"case": name, "find": find, "check": check,
             "feeds": {"Read the confirmation": {"slug": SLUG, "action": action},
                       "Read the row to decide": row or ROW,
                       "Claim the row for a decision": claimed or row or ROW,
-                      NAMES: names}}
+                      NAMES: names, SCREEN: screen or CLEAR}}
 
 
 def goes_ahead(action, missing=()):
@@ -202,12 +207,13 @@ def refused(execution):
     assert end == "Render the refused decision reply", end
 
 
-def released(reason_start, blocked=False):
+def released(reason_start, blocked=False, sanctions=False):
     def check(execution):
         end, item = ending(execution)
         assert end == "Release the claim", (end, item)
         assert item["ok"] is False and item["reason"].startswith(reason_start), item
         assert bool(item.get("legal_names_blocked")) == blocked, item
+        assert bool(item.get("sanctions_blocked")) == sanctions, item
     return check
 
 
@@ -218,9 +224,19 @@ CASES = [
          goes_ahead("APPROVE")),
     case("approve-legal-name-missing", "APPROVE", found(ADMINS), named(b_legal_name=None),
          released("not every admin has a legal name", blocked=True)),
+    # The final call overrides the legal name check, never the sanctions screen, which needs
+    # every legal name.
     case("approve-after-final-call", "APPROVE", found(ADMINS), named(b_legal_name=" "),
-         goes_ahead("APPROVE", missing=["Admin B"]),
+         released("not every admin has a legal name", sanctions=True),
          row=dict(ROW, legal_name_final_call_at="2026-12-01T10:00:00.000Z")),
+    case("approve-possible-match", "APPROVE", found(ADMINS), named(),
+         released("the sanctions screening found a possible match", sanctions=True),
+         screen={"responses": {"q0": {"status": 200, "results": [
+             {"id": "NK-1", "caption": "Listed", "match": True, "score": 0.9, "datasets": ["eu_fsf"]}]},
+             "q1": {"status": 200, "results": []}}}),
+    case("approve-screen-failed", "APPROVE", found(ADMINS), named(),
+         released("the sanctions screening could not tell", sanctions=True),
+         screen={"error": {"message": "timeout"}}),
     case("approve-names-request-failed", "APPROVE", found(ADMINS),
          {"error": {"message": "timeout"}},
          released("Open Collective did not answer the request", blocked=True)),

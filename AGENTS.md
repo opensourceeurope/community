@@ -360,6 +360,21 @@ The following rules are specific to OSE and add to that skill:
   approval was an override. The invitation never waits for a legal name. Any
   form, email, or message asking for one asks firmly and says where it goes on
   Open Collective: Dashboard, Settings, Info, the Legal name field.
+- Approval waits for every admin to be screened against the sanctions lists,
+  with no override. apply 3b screens each admin's legal name, read on the
+  admin's own account, through OpenSanctions, and records `sanctions_check` on
+  the row. apply 6 refuses Approve unless every admin is clear or each possible
+  match is in `sanctions_clearances`, marked as not the same person by someone
+  in `SLACK_DECIDERS` with a reason, for the same admin, listed entry, and name
+  fingerprint. Confirm screens the live admins again before deciding. A missing
+  legal name, a failed or partial answer, or a new admin blocks, and so the
+  legal name final call no longer opens Approve on its own. A match never
+  rejects, decides, or emails anyone. Only the legal name and the country the
+  form gave go to OpenSanctions, by POST, never a slug, an address, or another
+  answer. No legal name goes into a column, a Slack message, or the model's
+  input, and no `sanctions_*` column reaches the model. The gate binds the
+  Slack buttons only: a host admin can still approve on the Open Collective
+  dashboard, so never describe it as more than that.
 - Timers are derived from timestamps by the scheduled runs, never from Wait
   nodes.
 - Config comes from the env vars in `automation/.env.example`. Credentials
