@@ -100,6 +100,16 @@ CHECKS = """\
    so renaming an unmapped workflow in git once stopped the sync for it while
    the old version kept running, and an export missing from MAP is never
    refreshed by export-workflows.py.
+
+12. The sanctions screen sends a legal name and a country, nothing else. Every
+   HTTP node calling api.opensanctions.org must POST to a /match/ endpoint, so
+   no name lands in a URL log, with the opensanctions-api credential and a
+   body that is exactly the queries the builder made. The builder's
+   screeningQuery must be the committed one, which puts only name and country
+   in a query, and the sanctions screening helpers must be the same text in
+   every node that has a copy, since apply 3b screens and apply 6 checks the
+   answer and the clearances with them. No node that builds a model request
+   may name a sanctions_ column, outside comments.
 """
 
 DATA_TABLE = "ose_applications"
@@ -132,6 +142,20 @@ HELPER_START = "const ADDRESS_REMOVED"
 HELPER_END = ".replace(SPELLED_ADDRESS, ADDRESS_REMOVED);"
 WHOLE_ROW = re.compile(r"JSON\.stringify\(\s*row\b|Object\.(?:keys|values|entries)\(\s*row\b"
                        r"|\bin\s+row\b|\brow\s*\[\s*[^'\"\s\]]")
+
+SCREEN_HOST = "api.opensanctions.org"
+SCREEN_URL = re.compile(r"^https://api\.opensanctions\.org/match/[a-z_]+(\?|$)")
+SCREEN_BODY = ("={{ JSON.stringify({ queries: $json.state === 'screen' ? $json.request.queries"
+               " : {} }) }}")
+SCREEN_CREDENTIAL = "opensanctions-api"
+SCREEN_HELPER_START = "// --- sanctions screening helpers"
+SCREEN_HELPER_END = "// --- end of the sanctions screening helpers ---"
+# The only shape a query may take. Widening it is a deliberate change to this check.
+SCREEN_QUERY = """const screeningQuery = (admin) => ({
+  schema: admin.type === 'INDIVIDUAL' ? 'Person' : 'LegalEntity',
+  properties: Object.assign({ name: [String(admin.legalName).trim()] }, admin.country ? { country: [admin.country] } : {}),
+});"""
+SANCTIONS_COLUMN = re.compile(r"\bsanctions_\w+")
 
 FORM_FILE = "form-ose.json"
 FORM_TYPES = ("n8n-nodes-base.formTrigger", "n8n-nodes-base.form")
@@ -794,6 +818,61 @@ def check_helper_copies(helpers, problems):
                  "identical" % (first_name, first_workflow.file))
 
 
+# --- check 12 --------------------------------------------------------------
+
+def check_sanctions_screen(workflow, problems):
+    """Returns (workflow, node name, helper text) for every copy of the screening helpers."""
+    helpers = []
+    for node in workflow.nodes:
+        name = node.get("name")
+        params = node.get("parameters") or {}
+        if node.get("type") == HTTP_TYPE and any(
+                SCREEN_HOST in text for _, text in strings_in(params, [])):
+            if params.get("method") != "POST" or not SCREEN_URL.match(str(params.get("url", ""))):
+                fail(problems, workflow, name,
+                     "calls OpenSanctions other than by POST to a /match/ endpoint, so a "
+                     "legal name could land in a URL log")
+            if params.get("jsonBody") != SCREEN_BODY:
+                fail(problems, workflow, name,
+                     "sends OpenSanctions a body other than the queries the builder made")
+            credential = ((node.get("credentials") or {}).get("httpHeaderAuth") or {}).get("name")
+            if credential != SCREEN_CREDENTIAL:
+                fail(problems, workflow, name,
+                     "calls OpenSanctions without the %s credential" % SCREEN_CREDENTIAL)
+        code = params.get("jsCode")
+        if node.get("type") != CODE_TYPE or not isinstance(code, str) or SCREEN_HELPER_START not in code:
+            continue
+        if SCREEN_HELPER_END not in code:
+            fail(problems, workflow, name, "has the sanctions screening helpers without their end marker")
+            continue
+        start = code.index(SCREEN_HELPER_START)
+        text = code[start:code.index(SCREEN_HELPER_END, start) + len(SCREEN_HELPER_END)]
+        if SCREEN_QUERY not in text:
+            fail(problems, workflow, name,
+                 "changes screeningQuery, which decides what goes to OpenSanctions: only "
+                 "the legal name and the country may")
+        helpers.append((workflow, name, text))
+    for node in model_request_nodes(workflow, []):
+        code = (node.get("parameters") or {}).get("jsCode") or ""
+        source = "\n".join(line for line in code.splitlines() if not line.lstrip().startswith("//"))
+        found = SANCTIONS_COLUMN.search(source)
+        if found:
+            fail(problems, workflow, node.get("name"),
+                 "builds a model request and names the sanctions column %s" % found.group(0))
+    return helpers
+
+
+def check_screen_helper_copies(helpers, problems):
+    if not helpers:
+        return
+    first_workflow, first_name, first = helpers[0]
+    for workflow, name, text in helpers[1:]:
+        if text != first:
+            fail(problems, workflow, name,
+                 "the sanctions screening helpers differ from the copy in %s (%s); keep "
+                 "every copy identical" % (first_name, first_workflow.file))
+
+
 # --- check 10 --------------------------------------------------------------
 
 # A template is a JS template literal. They hold {{ }} placeholders and never a
@@ -923,6 +1002,7 @@ def main(argv):
     workflows = {}
     problems = []
     helpers = []
+    screen_helpers = []
     for path in files:
         try:
             with open(path) as handle:
@@ -943,9 +1023,11 @@ def main(argv):
         check_form_direct_reads(workflow, problems)
         check_env_reads(workflow, passed, documented, problems)
         helpers.extend(check_model_input(workflow, problems))
+        screen_helpers.extend(check_sanctions_screen(workflow, problems))
 
     check_answer_labels(workflows, problems, complete)
     check_helper_copies(helpers, problems)
+    check_screen_helper_copies(screen_helpers, problems)
     check_form_prefill_field(workflows, problems, complete)
     check_email_copy(workflows, problems, complete)
     check_id_map(workflows, problems, complete)

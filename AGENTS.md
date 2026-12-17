@@ -426,6 +426,8 @@ The following rules are specific to OSE and add to that skill:
   - Model requests that skip redaction or read an address column
   - Email copy that differs from `automation/emails`
   - An export with no entry in the id map of `export-workflows.py`
+  - A sanctions screen that sends more than a legal name and a country, or a
+    model request that reads a `sanctions_` column
 
   `check-workflows.py` reads only the exports, so refresh them and run the
   script locally before you push.
