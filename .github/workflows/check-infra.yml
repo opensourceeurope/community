@@ -56,7 +56,7 @@ jobs:
       - name: create-data-table.py builds the table from the document
         run: python3 -B automation/test/create-data-table.py
 
-      - name: sync-workflows.py creates a new export but never a renamed one
+      - name: sync-workflows.py creates a new export, and follows a mapped rename instead of copying it
         run: python3 -B automation/test/sync-workflows.py
 
       - name: review-preview.py marks what changed without breaking emoji, links or quotes
