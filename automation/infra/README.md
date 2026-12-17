@@ -1021,8 +1021,10 @@ An Execute Workflow node names its target by id, and so does each workflow's
 that id in git. Read the id from the workflow's URL in the editor, put it in
 the caller's export, and add it to the map in
 [`automation/scripts/export-workflows.py`](../scripts/export-workflows.py).
-Otherwise the next export skips the file. A workflow nothing calls only needs
-the map.
+Otherwise the next export skips the file, and a later rename stops the deploy.
+A workflow nothing calls only needs the map. Until the deploy has created a
+new workflow, list its file in `NOT_YET_DEPLOYED` in the same file. Check 11 of
+`check-workflows.py` fails an export in neither list.
 
 ## Alerts when the box fails
 
