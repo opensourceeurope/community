@@ -1,0 +1,1051 @@
+{
+  "_comment": "Generated from payout-countries.yaml by check-payout-countries.py --write. Do not edit.",
+  "reviewed_at": "2026-12-15",
+  "routes": {
+    "wise": {
+      "label": "Wise"
+    },
+    "paypal": {
+      "label": "PayPal"
+    },
+    "kbc": {
+      "label": "Bank transfer from KBC"
+    }
+  },
+  "sources": {
+    "wise-unsupported": {
+      "url": "https://wise.com/help/articles/2978049/which-countries-can-i-send-to",
+      "checked": "2026-12-14",
+      "note": "Countries Wise does not serve at all."
+    },
+    "fatf-call-for-action": {
+      "url": "https://web.archive.org/web/https://www.fatf-gafi.org/en/publications/High-risk-and-other-monitored-jurisdictions/call-for-action-october-2026.html",
+      "checked": "2026-12-15",
+      "note": "The Internet Archive's newest copy of the FATF's page. Scripts cannot read the FATF site itself, which answers them with a Cloudflare challenge that the weekly check never tries to get past. The check reads this copy and HM Treasury's advisory notice, which repeats the list after each plenary. Only the notice changes the list. When the copy shows something the notice does not, a person decides."
+    },
+    "fatf-monitoring": {
+      "url": "https://web.archive.org/web/https://www.fatf-gafi.org/en/publications/High-risk-and-other-monitored-jurisdictions/increased-monitoring-october-2026.html",
+      "checked": "2026-12-15",
+      "note": "The Internet Archive's newest copy of the FATF's page. Scripts cannot read the FATF site itself, which answers them with a Cloudflare challenge that the weekly check never tries to get past. The check reads this copy and HM Treasury's advisory notice, which repeats the list after each plenary. Only the notice changes the list. When the copy shows something the notice does not, a person decides."
+    },
+    "eu-high-risk": {
+      "url": "https://finance.ec.europa.eu/financial-crime/anti-money-laundering-and-countering-financing-terrorism-international-level_en",
+      "checked": "2026-12-14",
+      "note": "Delegated Regulation (EU) 2016/1675 as amended, last by 2026/46 and 2026/83. One more amendment was under scrutiny when checked."
+    }
+  },
+  "countries": {
+    "AT": {
+      "name": "Austria",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "AU": {
+      "name": "Australia",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "BE": {
+      "name": "Belgium",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "BG": {
+      "name": "Bulgaria",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "BR": {
+      "name": "Brazil",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "CA": {
+      "name": "Canada",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "CH": {
+      "name": "Switzerland",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "CZ": {
+      "name": "Czechia",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "DE": {
+      "name": "Germany",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        },
+        "paypal": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "DK": {
+      "name": "Denmark",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "ES": {
+      "name": "Spain",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "FI": {
+      "name": "Finland",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "FR": {
+      "name": "France",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "GB": {
+      "name": "United Kingdom",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        },
+        "paypal": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "GR": {
+      "name": "Greece",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "IE": {
+      "name": "Ireland",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "IT": {
+      "name": "Italy",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "MY": {
+      "name": "Malaysia",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "NL": {
+      "name": "Netherlands",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "NO": {
+      "name": "Norway",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "PL": {
+      "name": "Poland",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        },
+        "paypal": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "PT": {
+      "name": "Portugal",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "RO": {
+      "name": "Romania",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "RS": {
+      "name": "Serbia",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "SE": {
+      "name": "Sweden",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "SK": {
+      "name": "Slovakia",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "UA": {
+      "name": "Ukraine (government-controlled areas)",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "US": {
+      "name": "United States",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "ZW": {
+      "name": "Zimbabwe",
+      "routes": {
+        "wise": {
+          "status": "ok",
+          "evidence": "confirmed",
+          "checked": "2026-12-15"
+        }
+      }
+    },
+    "IN": {
+      "name": "India",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "https://wise.com/help/articles/2932151/guide-to-inr-transfers",
+          "checked": "2026-12-14",
+          "note": "Wise says it does not accept payments to India from non-profit organisations."
+        },
+        "paypal": {
+          "status": "unknown",
+          "evidence": "untried",
+          "note": "Only if the payee can receive international PayPal payments."
+        },
+        "kbc": {
+          "status": "unknown",
+          "evidence": "untried",
+          "note": "Slow, and with high fees."
+        }
+      }
+    },
+    "BD": {
+      "name": "Bangladesh",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "https://wise.com/help/articles/2932161/guide-to-bdt-transfers",
+          "checked": "2026-12-14",
+          "note": "Wise does not send business transfers to Bangladesh."
+        },
+        "paypal": {
+          "status": "unknown",
+          "evidence": "untried",
+          "note": "Only if the payee can receive international PayPal payments."
+        },
+        "kbc": {
+          "status": "unknown",
+          "evidence": "untried",
+          "note": "Slow, and with high fees."
+        }
+      }
+    },
+    "AF": {
+      "name": "Afghanistan",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      },
+      "risk_lists": [
+        "eu-high-risk"
+      ]
+    },
+    "BI": {
+      "name": "Burundi",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      }
+    },
+    "BY": {
+      "name": "Belarus",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      }
+    },
+    "CD": {
+      "name": "DR Congo",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      },
+      "risk_lists": [
+        "eu-high-risk"
+      ]
+    },
+    "CF": {
+      "name": "Central African Republic",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      }
+    },
+    "CG": {
+      "name": "Republic of the Congo",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      }
+    },
+    "CU": {
+      "name": "Cuba",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      }
+    },
+    "ER": {
+      "name": "Eritrea",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      }
+    },
+    "IQ": {
+      "name": "Iraq",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      },
+      "risk_lists": [
+        "fatf-monitoring"
+      ]
+    },
+    "IR": {
+      "name": "Iran",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      },
+      "risk_lists": [
+        "fatf-call-for-action",
+        "eu-high-risk"
+      ]
+    },
+    "KP": {
+      "name": "North Korea",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      },
+      "risk_lists": [
+        "fatf-call-for-action",
+        "eu-high-risk"
+      ]
+    },
+    "LY": {
+      "name": "Libya",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      }
+    },
+    "MM": {
+      "name": "Myanmar",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      },
+      "risk_lists": [
+        "fatf-call-for-action",
+        "eu-high-risk"
+      ]
+    },
+    "RU": {
+      "name": "Russia",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      },
+      "risk_lists": [
+        "eu-high-risk"
+      ]
+    },
+    "SD": {
+      "name": "Sudan",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      }
+    },
+    "SO": {
+      "name": "Somalia",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      }
+    },
+    "SS": {
+      "name": "South Sudan",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      },
+      "risk_lists": [
+        "fatf-monitoring",
+        "eu-high-risk"
+      ]
+    },
+    "SY": {
+      "name": "Syria",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      },
+      "risk_lists": [
+        "fatf-monitoring",
+        "eu-high-risk"
+      ]
+    },
+    "TD": {
+      "name": "Chad",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      }
+    },
+    "VE": {
+      "name": "Venezuela",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      },
+      "risk_lists": [
+        "fatf-monitoring",
+        "eu-high-risk"
+      ]
+    },
+    "UA-OCCUPIED": {
+      "name": "Ukraine (occupied regions)",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14",
+          "note": "Wise does not pay Crimea, Donetsk, Luhansk, Kherson or Zaporizhzhia."
+        }
+      }
+    },
+    "YE": {
+      "name": "Yemen",
+      "routes": {
+        "wise": {
+          "status": "blocked",
+          "evidence": "source-only",
+          "source": "wise-unsupported",
+          "checked": "2026-12-14"
+        }
+      },
+      "risk_lists": [
+        "fatf-monitoring",
+        "eu-high-risk"
+      ]
+    },
+    "AO": {
+      "name": "Angola",
+      "risk_lists": [
+        "fatf-monitoring",
+        "eu-high-risk"
+      ]
+    },
+    "BA": {
+      "name": "Bosnia and Herzegovina",
+      "risk_lists": [
+        "fatf-monitoring"
+      ]
+    },
+    "BO": {
+      "name": "Bolivia",
+      "risk_lists": [
+        "fatf-monitoring",
+        "eu-high-risk"
+      ]
+    },
+    "CI": {
+      "name": "Côte d'Ivoire",
+      "risk_lists": [
+        "eu-high-risk"
+      ]
+    },
+    "CM": {
+      "name": "Cameroon",
+      "risk_lists": [
+        "fatf-monitoring",
+        "eu-high-risk"
+      ]
+    },
+    "DZ": {
+      "name": "Algeria",
+      "risk_lists": [
+        "eu-high-risk"
+      ]
+    },
+    "HT": {
+      "name": "Haiti",
+      "risk_lists": [
+        "fatf-monitoring",
+        "eu-high-risk"
+      ]
+    },
+    "KE": {
+      "name": "Kenya",
+      "risk_lists": [
+        "fatf-monitoring",
+        "eu-high-risk"
+      ]
+    },
+    "KW": {
+      "name": "Kuwait",
+      "risk_lists": [
+        "fatf-monitoring"
+      ]
+    },
+    "LA": {
+      "name": "Laos",
+      "risk_lists": [
+        "fatf-monitoring",
+        "eu-high-risk"
+      ]
+    },
+    "LB": {
+      "name": "Lebanon",
+      "risk_lists": [
+        "fatf-monitoring",
+        "eu-high-risk"
+      ]
+    },
+    "MC": {
+      "name": "Monaco",
+      "risk_lists": [
+        "eu-high-risk"
+      ]
+    },
+    "NA": {
+      "name": "Namibia",
+      "risk_lists": [
+        "eu-high-risk"
+      ]
+    },
+    "NP": {
+      "name": "Nepal",
+      "risk_lists": [
+        "fatf-monitoring",
+        "eu-high-risk"
+      ]
+    },
+    "PG": {
+      "name": "Papua New Guinea",
+      "risk_lists": [
+        "fatf-monitoring"
+      ]
+    },
+    "TT": {
+      "name": "Trinidad and Tobago",
+      "risk_lists": [
+        "eu-high-risk"
+      ]
+    },
+    "VG": {
+      "name": "British Virgin Islands",
+      "risk_lists": [
+        "fatf-monitoring",
+        "eu-high-risk"
+      ]
+    },
+    "VN": {
+      "name": "Vietnam",
+      "risk_lists": [
+        "fatf-monitoring",
+        "eu-high-risk"
+      ]
+    },
+    "VU": {
+      "name": "Vanuatu",
+      "risk_lists": [
+        "eu-high-risk"
+      ]
+    }
+  },
+  "names": {
+    "Afghanistan": "AF",
+    "Åland Islands": "AX",
+    "Albania": "AL",
+    "Algeria": "DZ",
+    "American Samoa": "AS",
+    "Andorra": "AD",
+    "Angola": "AO",
+    "Anguilla": "AI",
+    "Antarctica": "AQ",
+    "Antigua and Barbuda": "AG",
+    "Argentina": "AR",
+    "Armenia": "AM",
+    "Aruba": "AW",
+    "Australia": "AU",
+    "Austria": "AT",
+    "Azerbaijan": "AZ",
+    "Bahamas": "BS",
+    "Bahrain": "BH",
+    "Bangladesh": "BD",
+    "Barbados": "BB",
+    "Belarus": "BY",
+    "Belgium": "BE",
+    "Belize": "BZ",
+    "Benin": "BJ",
+    "Bermuda": "BM",
+    "Bhutan": "BT",
+    "Bolivia": "BO",
+    "Bosnia and Herzegovina": "BA",
+    "Botswana": "BW",
+    "Bouvet Island": "BV",
+    "Brazil": "BR",
+    "British Indian Ocean Territory": "IO",
+    "British Virgin Islands": "VG",
+    "Brunei": "BN",
+    "Bulgaria": "BG",
+    "Burkina Faso": "BF",
+    "Burundi": "BI",
+    "Cabo Verde": "CV",
+    "Cambodia": "KH",
+    "Cameroon": "CM",
+    "Canada": "CA",
+    "Caribbean Netherlands": "BQ",
+    "Cayman Islands": "KY",
+    "Central African Republic": "CF",
+    "Chad": "TD",
+    "Chile": "CL",
+    "China": "CN",
+    "Christmas Island": "CX",
+    "Cocos (Keeling) Islands": "CC",
+    "Colombia": "CO",
+    "Comoros": "KM",
+    "Cook Islands": "CK",
+    "Costa Rica": "CR",
+    "Côte d'Ivoire": "CI",
+    "Croatia": "HR",
+    "Cuba": "CU",
+    "Curaçao": "CW",
+    "Cyprus": "CY",
+    "Czechia": "CZ",
+    "Denmark": "DK",
+    "Djibouti": "DJ",
+    "Dominica": "DM",
+    "Dominican Republic": "DO",
+    "DR Congo": "CD",
+    "Ecuador": "EC",
+    "Egypt": "EG",
+    "El Salvador": "SV",
+    "Equatorial Guinea": "GQ",
+    "Eritrea": "ER",
+    "Estonia": "EE",
+    "Eswatini": "SZ",
+    "Ethiopia": "ET",
+    "Falkland Islands": "FK",
+    "Faroe Islands": "FO",
+    "Fiji": "FJ",
+    "Finland": "FI",
+    "France": "FR",
+    "French Guiana": "GF",
+    "French Polynesia": "PF",
+    "French Southern Territories": "TF",
+    "Gabon": "GA",
+    "Gambia": "GM",
+    "Georgia": "GE",
+    "Germany": "DE",
+    "Ghana": "GH",
+    "Gibraltar": "GI",
+    "Greece": "GR",
+    "Greenland": "GL",
+    "Grenada": "GD",
+    "Guadeloupe": "GP",
+    "Guam": "GU",
+    "Guatemala": "GT",
+    "Guernsey": "GG",
+    "Guinea": "GN",
+    "Guinea-Bissau": "GW",
+    "Guyana": "GY",
+    "Haiti": "HT",
+    "Heard Island and McDonald Islands": "HM",
+    "Honduras": "HN",
+    "Hong Kong": "HK",
+    "Hungary": "HU",
+    "Iceland": "IS",
+    "India": "IN",
+    "Indonesia": "ID",
+    "Iran": "IR",
+    "Iraq": "IQ",
+    "Ireland": "IE",
+    "Isle of Man": "IM",
+    "Israel": "IL",
+    "Italy": "IT",
+    "Jamaica": "JM",
+    "Japan": "JP",
+    "Jersey": "JE",
+    "Jordan": "JO",
+    "Kazakhstan": "KZ",
+    "Kenya": "KE",
+    "Kiribati": "KI",
+    "Kosovo": "XK",
+    "Kuwait": "KW",
+    "Kyrgyzstan": "KG",
+    "Laos": "LA",
+    "Latvia": "LV",
+    "Lebanon": "LB",
+    "Lesotho": "LS",
+    "Liberia": "LR",
+    "Libya": "LY",
+    "Liechtenstein": "LI",
+    "Lithuania": "LT",
+    "Luxembourg": "LU",
+    "Macao": "MO",
+    "Madagascar": "MG",
+    "Malawi": "MW",
+    "Malaysia": "MY",
+    "Maldives": "MV",
+    "Mali": "ML",
+    "Malta": "MT",
+    "Marshall Islands": "MH",
+    "Martinique": "MQ",
+    "Mauritania": "MR",
+    "Mauritius": "MU",
+    "Mayotte": "YT",
+    "Mexico": "MX",
+    "Micronesia": "FM",
+    "Moldova": "MD",
+    "Monaco": "MC",
+    "Mongolia": "MN",
+    "Montenegro": "ME",
+    "Montserrat": "MS",
+    "Morocco": "MA",
+    "Mozambique": "MZ",
+    "Myanmar": "MM",
+    "Namibia": "NA",
+    "Nauru": "NR",
+    "Nepal": "NP",
+    "Netherlands": "NL",
+    "New Caledonia": "NC",
+    "New Zealand": "NZ",
+    "Nicaragua": "NI",
+    "Niger": "NE",
+    "Nigeria": "NG",
+    "Niue": "NU",
+    "Norfolk Island": "NF",
+    "North Korea": "KP",
+    "North Macedonia": "MK",
+    "Northern Mariana Islands": "MP",
+    "Norway": "NO",
+    "Oman": "OM",
+    "Pakistan": "PK",
+    "Palau": "PW",
+    "Palestine": "PS",
+    "Panama": "PA",
+    "Papua New Guinea": "PG",
+    "Paraguay": "PY",
+    "Peru": "PE",
+    "Philippines": "PH",
+    "Pitcairn Islands": "PN",
+    "Poland": "PL",
+    "Portugal": "PT",
+    "Puerto Rico": "PR",
+    "Qatar": "QA",
+    "Republic of the Congo": "CG",
+    "Réunion": "RE",
+    "Romania": "RO",
+    "Russia": "RU",
+    "Rwanda": "RW",
+    "Saint Barthélemy": "BL",
+    "Saint Helena": "SH",
+    "Saint Kitts and Nevis": "KN",
+    "Saint Lucia": "LC",
+    "Saint Martin (French part)": "MF",
+    "Saint Pierre and Miquelon": "PM",
+    "Saint Vincent and the Grenadines": "VC",
+    "Samoa": "WS",
+    "San Marino": "SM",
+    "São Tomé and Príncipe": "ST",
+    "Saudi Arabia": "SA",
+    "Senegal": "SN",
+    "Serbia": "RS",
+    "Seychelles": "SC",
+    "Sierra Leone": "SL",
+    "Singapore": "SG",
+    "Sint Maarten (Dutch part)": "SX",
+    "Slovakia": "SK",
+    "Slovenia": "SI",
+    "Solomon Islands": "SB",
+    "Somalia": "SO",
+    "South Africa": "ZA",
+    "South Georgia and the South Sandwich Islands": "GS",
+    "South Korea": "KR",
+    "South Sudan": "SS",
+    "Spain": "ES",
+    "Sri Lanka": "LK",
+    "Sudan": "SD",
+    "Suriname": "SR",
+    "Svalbard and Jan Mayen": "SJ",
+    "Sweden": "SE",
+    "Switzerland": "CH",
+    "Syria": "SY",
+    "Taiwan": "TW",
+    "Tajikistan": "TJ",
+    "Tanzania": "TZ",
+    "Thailand": "TH",
+    "Timor-Leste": "TL",
+    "Togo": "TG",
+    "Tokelau": "TK",
+    "Tonga": "TO",
+    "Trinidad and Tobago": "TT",
+    "Tunisia": "TN",
+    "Türkiye": "TR",
+    "Turkmenistan": "TM",
+    "Turks and Caicos Islands": "TC",
+    "Tuvalu": "TV",
+    "Uganda": "UG",
+    "Ukraine (government-controlled areas)": "UA",
+    "Ukraine (occupied regions)": "UA-OCCUPIED",
+    "United Arab Emirates": "AE",
+    "United Kingdom": "GB",
+    "United States": "US",
+    "United States Minor Outlying Islands": "UM",
+    "Uruguay": "UY",
+    "US Virgin Islands": "VI",
+    "Uzbekistan": "UZ",
+    "Vanuatu": "VU",
+    "Vatican City": "VA",
+    "Venezuela": "VE",
+    "Vietnam": "VN",
+    "Wallis and Futuna": "WF",
+    "Western Sahara": "EH",
+    "Yemen": "YE",
+    "Zambia": "ZM",
+    "Zimbabwe": "ZW"
+  },
+  "other_options": {
+    "admin": "Other or not sure"
+  }
+}

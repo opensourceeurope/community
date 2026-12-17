@@ -17,7 +17,9 @@ Open Collective and leaves no private note. A button
 opens a dialog where that person edits the closing email and writes an
 optional private note, and asks them to confirm both before anything is sent.
 Only that confirmation calls Open Collective, and nothing else in the
-automation ever does. The rest of the automation only listens for the result.
+automation ever does. A third button, Ask the applicant, emails the applicant
+from the same thread without deciding, after the person edits and confirms the
+email. The rest of the automation only listens for the result.
 OSE's
 [AI policy](https://github.com/opensourceeurope/.github/blob/main/AI-POLICY.md)
 lists "casting governance votes or approvals" as human-only.
@@ -141,8 +143,8 @@ The following table lists each workflow:
 | `apply 2 — AI review` | `review.json` | A direct call from apply 1a or 1b, and `SWEEP_CRON` as the catch-up | Writes an advisory verdict on every row at stage `applied`, and posts it in the application's Slack thread. The Collective's admins and their public profile links follow it. |
 | `apply 3 — follow-up` | `followup.json` | `FOLLOWUP_CRON`, every five minutes, for all three branches, and a direct call from apply 2 | Sends the form invitation for every reviewed row still pending on Open Collective. When a decision got there first, it posts in the thread instead. The verdict picks the email. The email asks for legal names now when an admin has none on Open Collective. After the form, it checks every admin's legal name on Open Collective again, at most every `LEGAL_NAME_CHECK_MINUTES`, and replies in the thread when the answer changes. While a name is missing it emails the applicant up to `LEGAL_NAME_REMINDERS` legal name reminders, then posts a final call with the Approve and Reject buttons. A Collective with a single admin hears that a second admin is needed before an admin invoices paid work. It also sends the one reminder and the Slack escalation, both derived from timestamps. The escalation carries the Approve and Reject buttons, so a person can close a silent application from the thread. |
 | `apply 4 — application form` | `form-ose.json` | `/form/apply-ose` | The step 2 form. Page 1 checks the state table and asks what the applicant is. The answer sets whether page 2 asks about a repository or about a community. Page 1 also tells the applicant what is automated, and where a Mistral model on Scaleway reads the application and what it writes. It says that a person makes every decision. It says that the answers are kept on the Open Collective application, where only OSE's admins and the Collective's own admins can read them. It links to this code and the AI policy. Page 3 asks whether the project is already a legal entity. The answer sets whether page 4 opens by asking what kind and where. After page 4, a page built from the Collective's admin list asks whether every admin is at least 18 and where each one lives. Page 5 also asks, optionally, for a second admin's name and email. Page 6 shows the whole application back for correction and ends with an optional question about the form itself. Answers persist after every page, and a submission puts them in the application's Slack thread. |
-| `apply 5 — application summary` | `summary.json` | A direct call from apply 4, and `SUMMARY_CRON` as the catch-up | Reads a submitted form and the project's README. It then posts a verdict, a confidence, and a one-paragraph description into the thread. It is advisory, like the review, and it recommends no decision. It asks no questions of its own, because the reviewer chooses which answers to follow up. |
-| `apply 6 — decision from Slack: approve or reject an application from its thread` | `decide-from-slack.json` | `POST /webhook/slack-interactions`, Slack's interactivity requests | Answers the Approve and Reject buttons in the thread. apply 4 posts them when the form arrives, and apply 3 posts them with an escalation. Every request must carry Slack's signature, made less than five minutes ago, and come from a Slack user listed in `SLACK_DECIDERS`. Approve is refused until every admin has a legal name on Open Collective. apply 3 checks that and records it on the row. When the row does not say complete and Approve is not an override, a click by a person in `SLACK_DECIDERS` asks Open Collective at once, so a name added since apply 3's last check opens Approve without waiting, and Confirm asks again. After apply 3's final call, or on an escalated application, Approve works anyway, and the dialog and the thread reply say it was an override. A click opens a dialog with the closing email prefilled from the template and a field for a private note. A view then shows both for confirmation. Confirm claims the row and saves the edited email on it. It asks Open Collective to approve or reject, with no message of its own. It saves the applicant's form answers on the application as `customData`, one readable text under `applicationForm`. It posts the note as a comment only host admins see, and replies in the thread. The Collective's admins can read `customData`, so it holds only what the applicant wrote, never the AI review or a reviewer's words. apply 6 sends no email and records no decision. apply 1a or 1b does both, as for a decision made on Open Collective, and uses the edited email instead of the template. |
+| `apply 5 — application summary` | `summary.json` | A direct call from apply 4, and `SUMMARY_CRON` as the catch-up | Reads a submitted form and the project's README. It then posts a verdict, a confidence, and a one-paragraph description into the thread. It is advisory, like the review, and it recommends no decision. It asks no questions of its own, because the reviewer chooses which answers to follow up. It also posts a payout country check, described in "Payout countries". |
+| `apply 6 — decision from Slack: approve, reject or ask the applicant from its thread` | `decide-from-slack.json` | `POST /webhook/slack-interactions`, Slack's interactivity requests | Answers the Approve and Reject buttons in the thread. apply 4 posts them when the form arrives, and apply 3 posts them with an escalation. Every request must carry Slack's signature, made less than five minutes ago, and come from a Slack user listed in `SLACK_DECIDERS`. Approve is refused until every admin has a legal name on Open Collective. apply 3 checks that and records it on the row. When the row does not say complete and Approve is not an override, a click by a person in `SLACK_DECIDERS` asks Open Collective at once, so a name added since apply 3's last check opens Approve without waiting, and Confirm asks again. After apply 3's final call, or on an escalated application, Approve works anyway, and the dialog and the thread reply say it was an override. A click opens a dialog with the closing email prefilled from the template and a field for a private note. A view then shows both for confirmation. Confirm claims the row and saves the edited email on it. It asks Open Collective to approve or reject, with no message of its own. It saves the applicant's form answers on the application as `customData`, one readable text under `applicationForm`. It posts the note as a comment only host admins see, and replies in the thread. The Collective's admins can read `customData`, so it holds only what the applicant wrote, never the AI review or a reviewer's words. apply 6 sends no decision email and records no decision. apply 1a or 1b does both, as for a decision made on Open Collective, and uses the edited email instead of the template. Approve's email starts from `decision-approved-payout-problem` when the payout check found a country where OSE may not be able to pay, as apply 1a and 1b do for a dashboard decision. Ask the applicant opens a dialog with an editable subject and email, from `question-payout-problem` when the payout check found such a country and from `question` otherwise, whose placeholder must be replaced. It works at any stage and decides nothing. A view shows the email for confirmation, and Send checks `SLACK_DECIDERS` again, sends the email under `DRY_RUN` like every applicant email, records `last_question_at` and `last_question_by` on the row once it was sent, and replies in the thread with what was sent. |
 | `ops — alert Slack when any apply workflow fails` | `ops-alert-on-failure.json` | An unhandled error in any other workflow, through its `Error Workflow` setting | Posts the workflow that failed, the node that threw, and the error text to `SLACK_CHANNEL`, with links to the execution and the editor. It sits outside the pipeline, so it holds no application state. |
 | `ops — weekly digest of open applications in Slack` | `ops-weekly-digest.json` | `DIGEST_CRON`, Mondays, Wednesdays, and Fridays at 09:00 | Posts one message to `SLACK_CHANNEL` listing every application not yet approved, rejected, or resigned. The list is grouped by who has the next move: OSE, the applicant, or the pipeline itself. A submitted application whose admins still lack a legal name has its own group until the final call, with how many are missing and the last reminder. Each line says how long the application has waited and links to its thread. A line for an application that has waited on OSE longer than `DIGEST_STALE_DAYS` is marked. When nothing is open, it posts nothing. It reads the table and changes nothing. |
 
@@ -639,6 +641,158 @@ Run it locally with the body in a file:
 python3 .github/scripts/check-pr-body.py my-description.md
 ```
 
+## Payout countries
+
+Reviewers need to know early whether OSE can pay an applicant's admins and
+payees where they live. This section explains where that knowledge is kept,
+where it comes from, how it stays current, and how the pipeline uses it.
+
+### Where the list lives
+
+| File | What it is |
+|---|---|
+| [`data/payout-countries.yaml`](data/payout-countries.yaml) | The list. Country by country, each payout route (Wise, PayPal, a manual transfer from OSE's bank) with a status, its evidence and a date. People edit this file, and its header explains every field |
+| [`data/payout-countries.json`](data/payout-countries.json) | A generated copy that apply 5 reads from `main` on GitHub. Never edit it by hand |
+| [`data/countries.json`](data/countries.json) | The countries the application form offers, with the names the YAML must use |
+
+A merged change to the list reaches the next application without any workflow
+change. The file also names each route and the label reviewers read in Slack,
+so a new route needs no workflow change either.
+
+### How we know where money can go
+
+Each route of a country carries its evidence:
+
+- **Confirmed.** OSE knows the route works there, with the date it was
+  checked.
+- **A public source.** A page that says it, with a link, such as a Wise help
+  page.
+- **Untried.** A way OSE could pay that nobody has tried or confirmed, such as
+  PayPal or a bank transfer to a country Wise refuses. Its status is always
+  unknown, and its note gives its conditions or cost.
+
+The Slack message groups each country's routes by what they mean: works, works
+with limits, works by hand, may work but OSE has not tried it, and does not
+work. A country where every route is blocked or untried is a payout problem.
+The message names those countries first and asks the reviewer to tell the
+applicant before deciding. Wise refuses OSE in India, because OSE is a
+non-profit, and in Bangladesh, because a payout from OSE is a business transfer.
+
+A country that is not listed has no confirmed route and no restriction we know
+of. That is not the same as confirmed.
+
+Countries on the FATF or EU risk lists carry tags for reviewers. A tag never
+becomes a verdict or a message to an applicant on its own. Sanctions are not in
+this list. They are planned as a separate check.
+
+### Sources
+
+| Source | What it tells us | How it is read |
+|---|---|---|
+| [Wise: countries it does not serve](https://wise.com/help/articles/2978049/which-countries-can-i-send-to) | Countries Wise refuses outright | A full browser on a virtual screen, [`read-wise-pages.py`](scripts/read-wise-pages.py), because Wise refuses plain requests from GitHub's runners |
+| Other Wise help pages the YAML cites, such as the India and Bangladesh guides | Restrictions on one country | The same browser, then the pipeline's model says whether the page still supports the YAML's note, quoting the page. A quote the page does not hold counts as not checked |
+| EU list of high-risk third countries, Delegated Regulation 2016/1675 as amended | The `eu-high-risk` tag | The Publications Office's own copy of the latest consolidated text |
+| FATF lists, grey (increased monitoring) and black (call for action) | The `fatf-monitoring` and `fatf-call-for-action` tags | The FATF's own pages, read from the Internet Archive's copy, because the FATF site answers scripts with a Cloudflare challenge that the check never tries to get past. HM Treasury's advisory notice on GOV.UK, which repeats both lists after each FATF plenary, is read too. Only the notice changes the list, and a person decides what the archived page alone shows or where the two disagree. The YAML links the archive's newest copy, which anyone can open. The countries come from the page's headings and bold names, since its country field also names countries just removed |
+| OSE's maintainers | Confirmed evidence | A person, in a pull request |
+
+Wikipedia is never used. In December 2026 its FATF lists were wrong in both
+directions.
+
+### How often it is checked
+
+[`check-payout-sources.yml`](../.github/workflows/check-payout-sources.yml)
+runs every Monday and compares the list with every public source above. It can
+also be started by hand from the Actions tab. Nothing reaches `main` without a
+person.
+
+- **What it can fix safely, it fixes in one pull request** from the branch
+  `automation/payout-list-sync`. That covers Wise's unsupported countries and
+  the EU and FATF tags. The pull request also moves the source's `checked` date
+  and `reviewed_at`, since merging is a person reviewing the change against the
+  linked sources. The edits go through
+  [`payout_list_edit.py`](scripts/payout_list_edit.py), which changes only
+  countries written on one line and never a country Wise would stop serving
+  while OSE pays there another way.
+- **Everything else goes into one open issue**, "Payout countries differ from
+  their sources". That covers anything a model judged, a source that could not
+  be read, a country the editor will not touch, a FATF list on which the
+  archived page and HM Treasury's notice disagree or that only the archived
+  page shows yet, a source that looks misread because it names far fewer
+  countries than before, and a new FATF plenary that
+  neither has caught up with within a month.
+- The workflow closes the pull request and the issue itself once nothing
+  differs.
+- The Slack message warns reviewers when the list has not been reviewed for 120
+  days.
+
+The workflow keeps no long-lived write key. The job that reads outside pages
+may only read the repository. A second job, which runs no outside code,
+regenerates the JSON, runs the list's check and tests, and opens the pull
+request with the workflow's own token, which expires with the job. A pull
+request opened that way starts no other checks until someone pushes to it or
+closes and reopens it. The repository setting "Allow GitHub Actions to create
+and approve pull requests" must stay on.
+
+The model calls use the repository secret `AI_API_KEY`. That key is not the
+box's. It belongs to its own Scaleway IAM application,
+`github-payout-sources-check`, whose one policy grants
+`GenerativeApisModelAccess` in the pipeline's project, so a leak exposes model
+calls and nothing else. To replace it, delete the application's old key, create
+a new one, and run `gh secret set AI_API_KEY`, which asks for the value. Without
+the secret the issue lists those pages as not checked.
+
+Run the comparison locally, without changing anything:
+
+```bash
+python3 automation/scripts/check-payout-sources.py
+```
+
+### How the pipeline uses it
+
+apply 5 posts a payout country check in each application's Slack thread. It is
+advisory and tells the applicant nothing.
+
+- Each admin's country comes from a dropdown on the form's admin page and is
+  matched exactly.
+- The payee countries are free text. A model reads the country codes out of
+  the answer, only that answer, through `redactAddresses`. A code the list does
+  not know, or an answer the model cannot read, shows as not checked, never as
+  payable. A model call that fails, or a list that cannot be read, posts
+  nothing, and a later sweep tries again. The prompt is
+  [`prompts/payee-countries.system.md`](prompts/payee-countries.system.md).
+- Only forms submitted since the admin dropdowns shipped get a check.
+
+### Changing the list by hand
+
+When a country changes, such as Wise paying India again, edit the YAML in a pull
+request. Change the route, give its evidence and date, and move `reviewed_at`.
+Then regenerate the JSON and commit both:
+
+```bash
+python3 automation/scripts/check-payout-countries.py --write
+```
+
+[`scripts/check-payout-countries.py`](scripts/check-payout-countries.py) checks
+the file on every pull request, from
+[`.github/workflows/check-payout-countries.yml`](../.github/workflows/check-payout-countries.yml).
+It refuses, among other things:
+
+- An unquoted `NO`, which YAML reads as false.
+- A repeated country.
+- A number YAML would misread, such as `010`.
+- A public-source entry without a link.
+- A date later than `reviewed_at`.
+- A `payout-countries.json` not regenerated after a YAML change.
+- A form whose country lists differ from `countries.json`.
+
+It needs PyYAML, `python3-yaml` on Debian and Ubuntu:
+
+```bash
+python3 automation/scripts/check-payout-countries.py
+python3 -B automation/test/check-payout-countries.py
+python3 -B automation/test/check-payout-sources.py
+```
+
 ## Email templates
 
 Files in `automation/emails/` are plain text email templates, one file per
@@ -683,9 +837,18 @@ applicant reads:
 | Decision | Row | Template |
 |---|---|---|
 | approved or rejected | `form_invited_at` empty | none |
-| approved | `form_invited_at` set | `decision-approved.md` |
+| approved | `form_invited_at` set, the payout check found a payout problem | `decision-approved-payout-problem.md` |
+| approved | `form_invited_at` set, anything else | `decision-approved.md` |
 | rejected | `form_invited_at` set, `form_submitted_at` empty | `decision-rejected-no-response.md` |
 | rejected | anything else | `decision-rejected.md` |
+
+A payout problem is a country where apply 5's payout check found nothing known
+to work, read from the `Payout problem:` line of `payout_country_check`. Both
+payout problem emails link the source of each problem, from the
+`Payout source for` lines below it, and ask the applicant to pay people there
+less often and to accept delays while OSE finds a way to send the money. Ask the
+applicant in apply 6 sends `question.md` or, with a payout problem,
+`question-payout-problem.md`, as the person edited it.
 
 The no-response email is for an applicant who was invited to the form and never
 sent it back. The pipeline never rejects anything itself. A person rejects on

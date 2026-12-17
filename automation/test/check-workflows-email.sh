@@ -91,7 +91,7 @@ expect "only the Slack dialog's prefill changed" "decide-from-slack.json: Render
 fresh
 replace n8n/oc-events-intake.json "\`Subject: {{ collective_name }} is approved" "'Subject: ' + \`{{ collective_name }} is approved"
 expect "a template split by concatenation, its file sent by the other workflow" \
-  "oc-events-intake.json: Render decision email: check 10 finds 2 email template(s) it can read but 3 'Subject: ' line(s)"
+  "oc-events-intake.json: Render decision email: check 10 finds 2 email template(s) it can read but 4 'Subject: ' line(s)"
 
 fresh
 replace emails/reminder.md "$OLD" "when you get a \`chance\`"
