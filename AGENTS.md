@@ -195,9 +195,11 @@ The following rules are specific to OSE and add to that skill:
 - Every stage change replies in the application's Slack thread. apply 1a or 1b
   posts the parent, anchored by `slack_channel_id` and `slack_thread_ts` on the
   row. A stage without a reply is invisible to reviewers. A row without an
-  anchor is skipped, never posted loose in the channel. Preview a new or changed
-  message, Slack or email, with `automation/scripts/message-preview.py` before
-  you call it done. A new one needs an entry in
+  anchor is skipped, never posted loose in the channel. Show a new or changed
+  message, Slack or email, on the one review page before you call it done.
+  `automation/scripts/review-preview.py` serves that page on localhost, with the
+  form pages of the branch. The `message-preview` skill says how. A new message
+  needs an entry in
   `automation/test/fixtures/message-preview.json`, or CI fails.
 - Continuing on a Slack error protects the stage, not whatever follows.
   `onError: continueRegularOutput` keeps one bad row from aborting a run. It is

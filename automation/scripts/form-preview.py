@@ -14,9 +14,10 @@ that row.
     python3 automation/scripts/form-preview.py --page "Form page 5" --page "Form page 6"
     python3 automation/scripts/form-preview.py --export /path/to/edited-form.json --all
 
-Needs docker. Writes one PNG per page into --out, plus an index.html showing every PNG
-there, and prints each path. --serve PORT then serves that gallery on 127.0.0.1 until
-interrupted, and --serve-only serves an existing --out without a new run.
+Needs docker. Writes one PNG per page into --out, with the page's text beside it in a .txt
+of the same name, plus an index.html showing every PNG there, and prints each path.
+--serve PORT then serves that gallery on 127.0.0.1 until interrupted, and --serve-only
+serves an existing --out without a new run.
 """
 import argparse
 import functools
@@ -41,10 +42,35 @@ PLAYWRIGHT_VERSION = "1.55.0"
 PLAYWRIGHT_IMAGE = f"mcr.microsoft.com/playwright/python:v{PLAYWRIGHT_VERSION}-noble"
 START_LABEL = "Preview"
 
+# The page's text as an applicant reads it, with each field written out as what it shows,
+# so review-preview.py can mark what changed in words. It runs after the screenshot, since
+# it replaces the fields.
+TEXT = r"""() => {
+  for (const field of document.querySelectorAll('input, textarea, select')) {
+    if (field.type === 'hidden' || !field.getClientRects().length) continue;
+    let shown;
+    if (field.tagName === 'SELECT') {
+      const options = [...field.options].map(option => option.text.trim()).filter(Boolean);
+      const chosen = field.selectedIndex >= 0 ? field.options[field.selectedIndex].text.trim() : '';
+      shown = '[choice: ' + chosen + ', of ' + (options.length > 6
+        ? options.length + ' options' : options.join(' | ')) + ']';
+    } else if (field.type === 'checkbox' || field.type === 'radio') {
+      shown = field.checked ? '[x]' : '[ ]';
+    } else {
+      shown = '[' + (field.value || field.placeholder || '') + ']';
+    }
+    const text = document.createElement('span');
+    text.textContent = shown;
+    field.replaceWith(text);
+  }
+  return document.body.innerText;
+}"""
+
 SHOOT = r'''
 import json, sys
 from playwright.sync_api import sync_playwright
 
+TEXT = %(text)s
 jobs = json.load(open("/work/jobs.json"))
 failed = 0
 with sync_playwright() as p:
@@ -60,6 +86,8 @@ with sync_playwright() as p:
             page.wait_for_load_state("networkidle")
             page.wait_for_timeout(500)
             page.screenshot(path="/work/out/" + job["file"], full_page=True)
+            with open("/work/out/" + job["file"][:-4] + ".txt", "w", encoding="utf-8") as handle:
+                handle.write(page.evaluate(TEXT))
             print("ok", job["file"])
         except Exception as error:
             failed += 1
@@ -68,7 +96,7 @@ with sync_playwright() as p:
         page.close()
     browser.close()
 sys.exit(1 if failed else 0)
-''' % {"label": START_LABEL}
+''' % {"label": START_LABEL, "text": json.dumps(TEXT)}
 
 
 def image():

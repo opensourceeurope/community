@@ -19,7 +19,8 @@ Needs docker and git. Writes an index.html into --out with every message: an ema
 subject and body as the applicant gets them, a Slack message's raw text and a link that
 opens it in Slack's Block Kit Builder. Then prints that path. It also writes each Slack
 message's Builder link, one per line in the order printed, to builder-links.txt beside it,
-so a preview of Slack messages alone can open straight in Builder.
+so a preview of Slack messages alone can open straight in Builder. It writes the same
+previews as data to messages.json, which review-preview.py draws.
 """
 import argparse
 import glob
@@ -406,6 +407,14 @@ def main():
             state = f"error: {job['error']}" if job["error"] else f"{len(job['messages'])} message(s)"
             print(f"{name} ({', '.join(files)}) [{title}]: {state}")
     print(page(previews, args.out))
+    # The same previews as data, for review-preview.py, which lays them out beside the form.
+    with open(os.path.join(args.out, "messages.json"), "w") as handle:
+        json.dump([{"name": name, "files": files,
+                    "sides": [{"title": title, "present": job is not None,
+                               "error": (job or {}).get("error"),
+                               "messages": (job or {}).get("messages", [])}
+                              for title, job in sides]}
+                   for name, files, sides in previews], handle, ensure_ascii=False, indent=1)
     links = [builder_url(str(item.get("text", "")), item.get("blocks"))
              for _, _, sides in previews for _, job in sides if job
              for item in job["messages"]

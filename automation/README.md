@@ -353,7 +353,8 @@ python3 automation/scripts/form-preview.py --page "Form page 5" --out /tmp/form-
 python3 automation/scripts/form-preview.py --export /path/to/edited.json --all
 ```
 
-Each run also writes an `index.html` into `--out` that shows every PNG there.
+Each run also writes the text of each page to a `.txt` file beside its PNG. It
+writes an `index.html` into `--out` that shows every PNG there.
 `--serve 8765` serves it on `127.0.0.1:8765` after the run, and `--serve-only`
 serves an existing folder without a new run.
 
@@ -386,11 +387,48 @@ Slack's Block Kit Builder. Builder renders it the way Slack does for anyone
 signed in to Slack. A message whose render node also returns `blocks`, such as
 the Approve and Reject buttons, opens in Builder with those blocks, so the
 buttons show too. The same links, one per Slack message, go into
-`builder-links.txt` beside the page. Share a Slack message, before and after
-alike, as its Builder link, opened with
-`xargs -n 1 open < /tmp/message-preview/builder-links.txt`, and keep the page for
-emails. CI renders every message with `--all`, so a new one needs a fixture
-entry in the same pull request. It needs Docker.
+`builder-links.txt` beside the page, and the previews themselves into
+`messages.json`, which the review page below draws. CI renders every message
+with `--all`, so a new one needs a fixture entry in the same pull request. It
+needs Docker.
+
+## Review the messages and form of a branch on one page
+
+[`scripts/review-preview.py`](scripts/review-preview.py) shows on one page what a
+branch changes in the text that the pipeline sends to people. The page shows the
+following items before and after the change:
+
+- Slack messages
+- Emails
+- Form pages
+
+The script runs `message-preview.py` and `form-preview.py` for what the branch
+changed. Then it serves the result on 127.0.0.1 only:
+
+```bash
+python3 automation/scripts/review-preview.py --out /tmp/review-preview --serve 8777
+```
+
+It needs Docker, like the two scripts it runs. It compares with your local
+`origin/main`, so run `git fetch origin` first.
+
+A sidebar lists every item by group. A colored dot gives the status of each
+item, such as new, changed, or failed. The page shows one item at a time. Move
+with **Previous** and **Next**, or with the `j` and `k` keys. A reviewed mark
+stays in the browser until a later run changes the item.
+
+The page draws a Slack message from the blocks that Slack shows. It shows an
+email as the applicant reads it, and a form page as a screenshot. The page marks
+the changes as follows:
+
+- In a message, an email, or the text of a form page, green marks added words
+  and red marks removed words.
+- On a form screenshot, colored bands show the parts that changed.
+- Under a card, a note names any changed field that the card does not draw.
+
+Each Slack card keeps its Block Kit Builder link for the exact Slack picture. A
+changed node often renders some messages that did not change. The page hides
+them behind a button that shows them.
 
 ## Testing the admin nodes
 
