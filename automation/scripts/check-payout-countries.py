@@ -189,6 +189,11 @@ def check(doc, today: dt.date | None = None, countries_list: dict[str, str] | No
             risks = []
         if not routes and not risks:
             errors.append(f"{where}: give at least one route or risk list")
+        # The file lists problems only. A country it leaves out shows reviewers no payout
+        # problem we know of, so a country whose every route works says nothing more.
+        statuses = [route.get("status") for route in routes.values() if isinstance(route, dict)]
+        if routes and not risks and statuses and all(status == "ok" for status in statuses) and len(statuses) == len(routes):
+            errors.append(f"{where}: every route is ok, leave the country out: an unlisted country has no payout problem we know of")
         for risk in risks:
             if not isinstance(risk, str) or risk not in RISK_LISTS:
                 errors.append(f"{where}: unknown risk list {risk!r}")

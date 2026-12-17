@@ -30,8 +30,10 @@
 # What the EU list requires of OSE waits on counsel. Sanctions stay out of this
 # file: the sanctions check is planned separately.
 #
-# A country that is not listed has no confirmed route and no restriction we
-# know of, which is not the same as confirmed.
+# The file lists only countries with something to tell reviewers: a route
+# that does not simply work, or a risk list. A country that is not listed has
+# no payout problem we know of, and reviewers see it as such.
+# check-payout-countries.py refuses a country whose every route is ok.
 
 reviewed_at: 2026-12-15
 reviewed_by: OSE automation maintainers
@@ -74,49 +76,6 @@ sources:
       2026/83. One more amendment was under scrutiny when checked.
 
 countries:
-  # Confirmed to work.
-  "AT": {name: Austria, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "AU": {name: Australia, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "BE": {name: Belgium, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "BG": {name: Bulgaria, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "BR": {name: Brazil, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "CA": {name: Canada, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "CH": {name: Switzerland, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "CZ": {name: Czechia, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "DE":
-    name: Germany
-    routes:
-      wise: {status: ok, evidence: confirmed, checked: 2026-12-15}
-      paypal: {status: ok, evidence: confirmed, checked: 2026-12-15}
-  "DK": {name: Denmark, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "ES": {name: Spain, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "FI": {name: Finland, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "FR": {name: France, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "GB":
-    name: United Kingdom
-    routes:
-      wise: {status: ok, evidence: confirmed, checked: 2026-12-15}
-      paypal: {status: ok, evidence: confirmed, checked: 2026-12-15}
-  "GR": {name: Greece, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "IE": {name: Ireland, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "IT": {name: Italy, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "MY": {name: Malaysia, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "NL": {name: Netherlands, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "NO": {name: Norway, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "PL":
-    name: Poland
-    routes:
-      wise: {status: ok, evidence: confirmed, checked: 2026-12-15}
-      paypal: {status: ok, evidence: confirmed, checked: 2026-12-15}
-  "PT": {name: Portugal, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "RO": {name: Romania, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "RS": {name: Serbia, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "SE": {name: Sweden, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "SK": {name: Slovakia, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "UA": {name: Ukraine (government-controlled areas), routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "US": {name: United States, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-  "ZW": {name: Zimbabwe, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
-
   # Wise refuses OSE here. Another route may work, but OSE has not tried it.
   "IN":
     name: India

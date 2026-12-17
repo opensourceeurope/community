@@ -119,8 +119,8 @@ TODAY = dt.date(2027, 1, 4)
 original = (ROOT / "automation/data/payout-countries.yaml").read_text(encoding="utf-8")
 
 
-def edited(method, **kwargs):
-    editor = Editor(original)
+def edited(method, source=None, **kwargs):
+    editor = Editor(original if source is None else source)
     ok = getattr(editor, method)(**kwargs)
     return ok, editor.text(), yaml.safe_load(editor.text())
 
@@ -140,15 +140,35 @@ expect("a new country is added to the risk section, in code order",
 ok, text, doc = edited("set_risk", code="CI", name="Côte d'Ivoire", tag="fatf-monitoring", present=True)
 expect("tags keep their order and names with an apostrophe survive",
        (ok, doc["countries"]["CI"]), (True, {"name": "Côte d'Ivoire", "risk_lists": ["fatf-monitoring", "eu-high-risk"]}))
-ok, text, doc = edited("set_risk", code="DE", name="Germany", tag="eu-high-risk", present=True)
+ok, text, doc = edited("set_risk", code="IN", name="India", tag="eu-high-risk", present=True)
 expect("a country written as a block is left for a person", (ok, text == original), (False, True))
 ok, text, doc = edited("set_wise_blocked", code="KE", name="Kenya", present=True, today=TODAY)
 expect("Wise stops serving a risk-listed country: it moves to the Wise section with its tags",
        (ok, doc["countries"]["KE"]["routes"]["wise"]["checked"], doc["countries"]["KE"]["risk_lists"],
         text.index('"KE"') < text.index("# On a risk list only")),
        (True, TODAY, ["fatf-monitoring", "eu-high-risk"], True))
-ok, text, doc = edited("set_wise_blocked", code="FR", name="France", present=True, today=TODAY)
-expect("Wise stops serving a country with a confirmed route: left for a person", (ok, text == original), (False, True))
+# The committed list holds no country with another route on one line, so the case adds one.
+with_route = original.replace(
+    "countries:\n",
+    'countries:\n  "FR": {name: France, routes: {paypal: {status: restricted, evidence: confirmed, checked: 2026-12-15}}}\n', 1)
+ok, text, doc = edited("set_wise_blocked", source=with_route, code="FR", name="France", present=True, today=TODAY)
+expect("Wise stops serving a country with another route: left for a person", (ok, text == with_route), (False, True))
+# An edit that leaves a country with nothing to say removes its line, since the check refuses
+# a country whose every route works.
+ok_and_tagged = original.replace(
+    "countries:\n",
+    'countries:\n  "FR": {name: France, routes: {paypal: {status: ok, evidence: confirmed, checked: 2026-12-15}}, risk_lists: [eu-high-risk]}\n', 1)
+ok, text, doc = edited("set_risk", source=ok_and_tagged, code="FR", name="France", tag="eu-high-risk", present=False)
+expect("a working country that loses its last tag is removed", (ok, "FR" in doc["countries"]), (True, False))
+ok_beside_wise = original.replace(
+    "countries:\n",
+    'countries:\n  "FR": {name: France, routes: {wise: {status: blocked, evidence: source-only, source: wise-unsupported, checked: 2026-12-14}, paypal: {status: ok, evidence: confirmed, checked: 2026-12-15}}}\n', 1)
+ok, text, doc = edited("set_wise_blocked", source=ok_beside_wise, code="FR", name="France", present=False, today=TODAY)
+expect("Wise serves a country again whose other route works: the line goes", (ok, "FR" in doc["countries"]), (True, False))
+ok, text, doc = edited("set_wise_blocked", code="IS", name="Iceland", present=True, today=TODAY)
+expect("Wise stops serving an unlisted country: it is added to the Wise section",
+       (ok, doc["countries"]["IS"]["routes"]["wise"]["status"], text.index('"IS"') < text.index("# On a risk list only")),
+       (True, "blocked", True))
 ok, text, doc = edited("set_wise_blocked", code="SY", name="Syria", present=False, today=TODAY)
 expect("Wise serves a country again: it keeps its tags and moves to the risk section",
        (ok, doc["countries"]["SY"], text.index('"SY"') > text.index("# On a risk list only")),

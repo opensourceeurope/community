@@ -34,7 +34,11 @@ sources:
   fatf-monitoring: {url: "https://example.org/b", checked: 2026-12-14}
   eu-high-risk: {url: "https://example.org/c", checked: 2026-12-14}
 countries:
-  "DE": {name: Germany, routes: {wise: {status: ok, evidence: confirmed, checked: 2026-12-15}}}
+  "DE":
+    name: Germany
+    routes:
+      wise: {status: ok, evidence: confirmed, checked: 2026-12-15}
+      paypal: {status: restricted, evidence: source-only, source: "https://example.org/pp", checked: 2026-12-14}
   "IN":
     name: India
     routes:
@@ -109,6 +113,8 @@ expect("a check dated after reviewed_at", mutate(lambda d: d["countries"]["BD"][
 expect("reviewed_at in the future", mutate(lambda d: d.update(reviewed_at=dt.date(2027, 1, 1))), "in the future")
 expect("an unknown risk list", mutate(lambda d: d["countries"]["KE"].update(risk_lists=["grey"])), "unknown risk list")
 expect("a country with nothing to say", mutate(lambda d: d["countries"].update({"FR": {"name": "France"}})), "at least one route")
+expect("a country whose every route works", mutate(lambda d: d["countries"].update({"FR": {"name": "France", "routes": {"wise": {"status": "ok", "evidence": "confirmed", "checked": dt.date(2026, 12, 15)}}}})), "leave the country out")
+expect("a country whose every route works, on a risk list", mutate(lambda d: d["countries"].update({"FR": {"name": "France", "routes": {"wise": {"status": "ok", "evidence": "confirmed", "checked": dt.date(2026, 12, 15)}}, "risk_lists": ["eu-high-risk"]}})), None)
 expect("an unknown key on a country", mutate(lambda d: d["countries"]["KE"].update(sanctions=["eu"])), "unknown keys")
 expect("a missing risk list source", mutate(lambda d: d["sources"].pop("eu-high-risk")), "sources must include eu-high-risk")
 

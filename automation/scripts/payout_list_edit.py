@@ -5,8 +5,7 @@ file, and is verified by reading the result back. An edit it cannot make safely
 returns False and changes nothing, so the finding stays for a person:
 
 - a country written as a block over several lines, not as one line;
-- a country that Wise would stop serving while it has another route, such as one
-  confirmed to work;
+- a country that Wise would stop serving while it has another route listed;
 - a country Wise would serve again whose Wise entry is not the plain blocked line.
 """
 from __future__ import annotations
@@ -22,6 +21,16 @@ SECTION_RISK = "  # On a risk list only, with no confirmed route."
 ENTRY = re.compile(r'^  "(?P<code>[A-Z]{2}(?:-[A-Z]+)?)":(?P<rest>.*)$')
 PLAIN_UNSAFE = re.compile(r"[,{}\[\]:#&*!|>%@`\"]|^\s|\s$|^'")
 YAML_WORDS = {"yes", "no", "on", "off", "true", "false", "null", "y", "n", "~", ""}
+
+
+def says_nothing(routes: dict, tags: list) -> bool:
+    """True when the list has nothing to say: no tag, and no route or only working ones.
+
+    The list holds problems only, and check-payout-countries.py refuses a country whose every
+    route is ok, so such a country's line goes."""
+    if tags:
+        return False
+    return all(isinstance(route, dict) and route.get("status") == "ok" for route in routes.values())
 
 
 def scalar(value) -> str:
@@ -105,7 +114,7 @@ class Editor:
         entry.pop("risk_lists", None)
         if tags:
             entry["risk_lists"] = tags
-        if index is not None and not entry.get("routes") and not tags:
+        if index is not None and says_nothing(entry.get("routes") or {}, tags):
             entry = None
         return self._write(index, code, entry, SECTION_RISK)
 
@@ -131,7 +140,7 @@ class Editor:
             new["routes"] = routes
         if tags:
             new["risk_lists"] = tags
-        if not routes and not tags:
+        if says_nothing(routes, tags):
             new = None
         # A country that moves between sections is removed and inserted again.
         if index is not None and new is not None and (bool(routes) != bool(entry.get("routes"))):
