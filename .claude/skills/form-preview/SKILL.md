@@ -28,10 +28,29 @@ It prints one PNG path per page, then the path of an `index.html` in `--out`
 that shows every PNG there. Use the scratchpad for `--out` and for edited
 exports.
 
+It also writes the page's text beside each PNG, as a `.txt` of the same name, with
+every field written out as what it shows, such as `[choice: Germany, of 253 options]`.
+
 ## Share them
 
 Read the PNGs yourself first, and fix anything wrong before the user sees it.
-Then show them in the user's browser, served from localhost:
+
+For a change on a branch, show the one review page, which also holds the
+branch's Slack messages and emails. Follow "Show it" in the `message-preview`
+skill:
+
+```bash
+python3 automation/scripts/review-preview.py --out /path/to/out --serve 8777
+```
+
+It screenshots every form page the branch changed, before from where the branch
+left `origin/main` and after from the checkout. It marks what changed in the
+page's text, and with bands on the screenshots: green where the after page is
+new or different, red where the before page had something that went. A block
+that only moved is not banded. `--no-messages` leaves out the messages.
+
+For pictures the branch does not hold as a change, such as a page with a variant
+fixture, serve this script's own gallery instead:
 
 1. Put the pictures the user should see into one `--out` folder, with names
    that say what each one shows and number them in reading order, for example

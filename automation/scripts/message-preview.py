@@ -406,6 +406,14 @@ def main():
             state = f"error: {job['error']}" if job["error"] else f"{len(job['messages'])} message(s)"
             print(f"{name} ({', '.join(files)}) [{title}]: {state}")
     print(page(previews, args.out))
+    # The same previews as data, for review-preview.py, which lays them out beside the form.
+    with open(os.path.join(args.out, "messages.json"), "w") as handle:
+        json.dump([{"name": name, "files": files,
+                    "sides": [{"title": title, "present": job is not None,
+                               "error": (job or {}).get("error"),
+                               "messages": (job or {}).get("messages", [])}
+                              for title, job in sides]}
+                   for name, files, sides in previews], handle, ensure_ascii=False, indent=1)
     links = [builder_url(str(item.get("text", "")), item.get("blocks"))
              for _, _, sides in previews for _, job in sides if job
              for item in job["messages"]

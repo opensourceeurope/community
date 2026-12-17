@@ -386,11 +386,30 @@ Slack's Block Kit Builder. Builder renders it the way Slack does for anyone
 signed in to Slack. A message whose render node also returns `blocks`, such as
 the Approve and Reject buttons, opens in Builder with those blocks, so the
 buttons show too. The same links, one per Slack message, go into
-`builder-links.txt` beside the page. Share a Slack message, before and after
-alike, as its Builder link, opened with
-`xargs -n 1 open < /tmp/message-preview/builder-links.txt`, and keep the page for
-emails. CI renders every message with `--all`, so a new one needs a fixture
-entry in the same pull request. It needs Docker.
+`builder-links.txt` beside the page, and the previews themselves into
+`messages.json`, which the review page below draws. CI renders every message
+with `--all`, so a new one needs a fixture entry in the same pull request. It
+needs Docker.
+
+## Reviewing a branch's messages and form in one page
+
+[`scripts/review-preview.py`](scripts/review-preview.py) puts everything a branch
+changes in what the pipeline says to people on one page: the Slack messages, the
+emails and the form pages, before and after. It runs the two preview scripts
+above for whatever the branch changed and serves the result on 127.0.0.1 only:
+
+```bash
+python3 automation/scripts/review-preview.py --out /tmp/review-preview --serve 8777
+```
+
+A sidebar lists every item, grouped and marked new, changed or output unchanged,
+and the page shows one item at a time, with Previous and Next, the `j` and `k`
+keys, and a reviewed mark the browser remembers. Slack messages are drawn from
+the blocks Slack shows, emails as a mail, and form pages as screenshots. Added
+and removed words are marked inside each message, email and page text, and
+bands on the screenshots show which parts of a form page changed. Each Slack
+card keeps its Block Kit Builder link for the exact Slack picture. A changed
+node's messages that render the same are folded behind a toggle.
 
 ## Testing the admin nodes
 

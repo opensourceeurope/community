@@ -1,0 +1,857 @@
+#!/usr/bin/env python3
+"""One page to review what a branch changes in the Slack messages, emails and form.
+
+It runs message-preview.py for the messages this branch changed and form-preview.py for the
+form pages it changed, before and after, then lays everything out in one page with a list
+of items to step through. Slack messages are drawn from the blocks Slack shows, with emoji,
+bold, links, quotes and buttons, and each keeps its Block Kit Builder link for the exact
+picture. What changed is marked inside each message and email, in the text of each form
+page, and on the form screenshots. Messages a change left as they were are folded away.
+
+    python3 automation/scripts/review-preview.py --serve 8777
+    python3 automation/scripts/review-preview.py --out /path/to/out --no-form
+
+Needs docker and git, like the two scripts it runs. Writes index.html into --out and prints
+its path. --serve PORT then serves it on 127.0.0.1 until interrupted, and --serve-only
+serves an existing --out without a new run. Nothing is posted or sent anywhere.
+"""
+import argparse
+import difflib
+import functools
+import hashlib
+import html
+import http.server
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SCRIPTS = os.path.join(ROOT, "automation", "scripts")
+FORM_EXPORT = "automation/n8n/form-ose.json"
+BUILDER = "https://app.slack.com/block-kit-builder/#"
+SECTION_LIMIT = 3000
+
+# The emoji the workflows post, and a few close relatives. Any other shortcode is shown as
+# its name in a pill, so a typo stays visible rather than turning into a picture.
+EMOJI = {
+    "warning": "⚠️", "x": "❌", "white_check_mark": "✅", "no_entry": "⛔",
+    "rotating_light": "🚨", "speech_balloon": "💬", "mag": "🔍", "incoming_envelope": "📨",
+    "fast_forward": "⏩", "large_yellow_circle": "🟡", "large_blue_circle": "🔵",
+    "large_green_circle": "🟢", "red_circle": "🔴", "information_source": "ℹ️",
+    "grey_question": "❔", "question": "❓", "envelope_with_arrow": "📩", "clipboard": "📋",
+    "email": "📧", "envelope": "✉️", "hourglass": "⌛", "hourglass_flowing_sand": "⏳",
+    "globe_with_meridians": "🌐", "busts_in_silhouette": "👥", "bust_in_silhouette": "👤",
+    "ballot_box_with_check": "☑️", "alarm_clock": "⏰", "heavy_check_mark": "✔️",
+    "bell": "🔔", "memo": "📝", "lock": "🔒", "link": "🔗", "tada": "🎉", "eyes": "👀",
+    "thumbsup": "👍", "+1": "👍", "pencil": "📝", "calendar": "📅", "money_with_wings": "💸",
+    "bank": "🏦", "scales": "⚖️", "robot_face": "🤖", "arrows_counterclockwise": "🔄",
+}
+
+# Private-use characters, which no message contains, stand for where a mark starts and ends
+# while the text is still plain, so the mrkdwn parser can carry them through. BLOCK stands
+# between two blocks of one Slack message while the message is diffed as one text.
+INS, DEL, END, BLOCK = "\ue000", "\ue001", "\ue002", "\ue003"
+MARKS = INS + DEL + END
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True,
+                          check=True).stdout
+
+
+# ---------------------------------------------------------------- what changed, marked
+
+# A Slack link or mention, an entity, an emoji shortcode and a URL are each one token, so a
+# mark never lands inside one, where it would break the emoji or the link it is in.
+TOKEN = re.compile(r"<[^<>\n]+>|&(?:amp|lt|gt);|:[a-z+][a-z0-9_+\-]*:|https?://[^\s<>]+"
+                   r"|\s+|\w+|[^\w\s]")
+
+
+def tokens(text):
+    """Atoms, words, runs of spaces and single punctuation, so a diff marks whole words."""
+    return TOKEN.findall(text)
+
+
+def opcodes(before, after):
+    a, b = tokens(before), tokens(after)
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        yield op, "".join(a[i1:i2]), "".join(b[j1:j2])
+
+
+def marked(before, after):
+    """Both texts with sentinels around what the other side lacks."""
+    left, right = [], []
+    for op, old, new in opcodes(before, after):
+        if op == "equal":
+            left.append(old)
+            right.append(new)
+            continue
+        if old:
+            left.append(spans(old, DEL))
+        if new:
+            right.append(spans(new, INS))
+    return "".join(left), "".join(right)
+
+
+def unified(before, after):
+    """One text holding both sides: what went is marked removed, what came marked added."""
+    out = []
+    for op, old, new in opcodes(before, after):
+        if op == "equal":
+            out.append(new)
+            continue
+        if old:
+            out.append(spans(old, DEL))
+        if new:
+            out.append(spans(new, INS))
+    return "".join(out)
+
+
+def spans(text, mark):
+    """A mark per line, so one never runs across a line break, a quote marker or a block."""
+    return "\n".join(f"{mark}{line}{END}" if line.strip() and line != BLOCK else line
+                     for line in text.split("\n"))
+
+
+def close_marks(rendered):
+    """Turns the sentinels, now inside rendered HTML, into ins and del elements."""
+    out, stack = [], []
+    for part in re.split(f"([{MARKS}])", rendered):
+        if part == INS:
+            out.append("<ins>")
+            stack.append("ins")
+        elif part == DEL:
+            out.append("<del>")
+            stack.append("del")
+        elif part == END:
+            if stack:
+                out.append(f"</{stack.pop()}>")
+        else:
+            out.append(part)
+    out.extend(f"</{tag}>" for tag in reversed(stack))
+    return "".join(out)
+
+
+# ---------------------------------------------------------------- Slack's mrkdwn
+
+LINK = re.compile(r"<([^<>]+)>")
+URL = re.compile(r"https?://[^\s<>" + MARKS + r"]+")
+
+
+def inline(text):
+    """One line of mrkdwn, as Slack-escaped text, as HTML."""
+    out = []
+    pos = 0
+    for match in LINK.finditer(text):
+        out.append(plain(text[pos:match.start()]))
+        out.append(control(match.group(1)))
+        pos = match.end()
+    out.append(plain(text[pos:]))
+    return "".join(out)
+
+
+def control(inner):
+    """A Slack control sequence: a link, a mention or a channel ping."""
+    target, _, label = inner.partition("|")
+    if target.startswith("@"):
+        return f'<span class="mention">@{html.escape(label or "reviewer")}</span>'
+    if target.startswith("#"):
+        return f'<span class="mention">#{html.escape(label or "channel")}</span>'
+    if target.startswith("!"):
+        return f'<span class="mention">@{html.escape(target[1:].split("^")[0])}</span>'
+    return anchor(target, style(entities(label)) if label else html.escape(target))
+
+
+def anchor(target, shown):
+    return f'<a href="{html.escape(target, quote=True)}" target="_blank" rel="noopener">{shown}</a>'
+
+
+def entities(text):
+    """Slack text escapes only &, < and >. Anything else raw is escaped for the page."""
+    text = re.sub(r"&(?!amp;|lt;|gt;)", "&amp;", text)
+    return text.replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def plain(text):
+    """Text outside a control sequence. Slack links a bare URL itself, so this does too,
+    and keeps the URL out of the bold and italic rules, which an underscore in it would
+    otherwise trip."""
+    out, pos = [], 0
+    for match in URL.finditer(text):
+        out.append(style(entities(text[pos:match.start()])))
+        url = match.group(0).rstrip(".,;:!?)")
+        out.append(anchor(url.replace("&amp;", "&"), html.escape(url)))
+        pos = match.start() + len(url)
+    out.append(style(entities(text[pos:])))
+    return "".join(out)
+
+
+def style(text):
+    """Bold, italic, strike, code and emoji, on escaped text."""
+    text = re.sub(r"`([^`\n]+)`", r'<code>\1</code>', text)
+    text = re.sub(r"(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])", r"<strong>\1</strong>", text)
+    text = re.sub(r"(?<![\w])_(?!\s)([^_\n]+?)(?<!\s)_(?![\w])", r"<em>\1</em>", text)
+    text = re.sub(r"(?<![\w~])~(?!\s)([^~\n]+?)(?<!\s)~(?![\w~])", r"<s>\1</s>", text)
+
+    def emoji(match):
+        name = match.group(1)
+        if name in EMOJI:
+            return f'<span class="emoji" title=":{name}:">{EMOJI[name]}</span>'
+        return f'<span class="emoji-name">:{name}:</span>'
+    return re.sub(r":([a-z+][a-z0-9_+\-]*):", emoji, text)
+
+
+QUOTE_ALL = re.compile(f"^([{MARKS}]*)(?:&gt;|>){{3}} ?")
+QUOTE = re.compile(f"^([{MARKS}]*)(?:&gt;|>) ?")
+
+
+def mrkdwn(text):
+    """A whole mrkdwn text: quotes, then each line inline. Slack reads a line starting with
+    > as a quote, and one starting with >>> as quoting the rest of the message, whether the
+    node wrote the character or its entity."""
+    lines, quoting_rest = [], False
+    for line in text.split("\n"):
+        if not quoting_rest and QUOTE_ALL.match(line):
+            quoting_rest = True
+            lines.append(("q", QUOTE_ALL.sub(r"\1", line, count=1)))
+        elif quoting_rest:
+            lines.append(("q", line))
+        elif QUOTE.match(line):
+            lines.append(("q", QUOTE.sub(r"\1", line, count=1)))
+        else:
+            lines.append(("p", line))
+    out, current = [], None
+    for kind, line in lines:
+        rendered = inline(line) or "&nbsp;"
+        if kind != current:
+            if current == "q":
+                out.append("</blockquote>")
+            if kind == "q":
+                out.append("<blockquote>")
+        out.append(f"<div>{rendered}</div>")
+        current = kind
+    if current == "q":
+        out.append("</blockquote>")
+    return close_marks("".join(out))
+
+
+# ---------------------------------------------------------------- Slack blocks
+
+def blocks_of(item):
+    """The blocks Slack shows. A message posted as text alone shows as one section."""
+    blocks = item.get("blocks")
+    if isinstance(blocks, list) and blocks:
+        return blocks
+    return [{"type": "section", "text": {"type": "mrkdwn", "text": str(item.get("text", ""))}}]
+
+
+def block_text(block):
+    """The text a block shows, or None for a block that shows none, such as buttons."""
+    kind = block.get("type")
+    if kind in ("section", "header"):
+        parts = [(block.get("text") or {}).get("text", "")]
+        parts += [field.get("text", "") for field in block.get("fields") or []]
+        return "\n".join(part for part in parts if part)
+    if kind == "context":
+        return " ".join(element.get("text", "") for element in block.get("elements", [])
+                        if isinstance(element, dict) and "text" in element)
+    return None
+
+
+def texts(item):
+    return [text for text in (block_text(block) for block in blocks_of(item)) if text is not None]
+
+
+def button_labels(item):
+    labels = []
+    for block in blocks_of(item):
+        if block.get("type") != "actions":
+            continue
+        for element in block.get("elements", []):
+            text = element.get("text", {})
+            labels.append(text.get("text", "") if isinstance(text, dict) else str(text))
+    return labels
+
+
+def draw_blocks(item, shown, others):
+    """The message's blocks as HTML. shown holds each text block's text, already marked, and
+    a button whose label is missing from others is marked with mark."""
+    shown, out = list(shown), []
+    for block in blocks_of(item):
+        kind = block.get("type")
+        if kind == "divider":
+            out.append("<hr>")
+        elif kind == "actions":
+            out.append(draw_buttons(block, others))
+        elif block_text(block) is not None:
+            text = shown.pop(0)
+            if kind == "header":
+                out.append(f'<div class="header">{close_marks(html.escape(text))}</div>')
+            elif kind == "context":
+                out.append(f'<div class="context">{mrkdwn(text)}</div>')
+            else:
+                out.append(f'<div class="section">{mrkdwn(text)}</div>')
+    return "".join(out)
+
+
+def draw_buttons(block, others):
+    labels, mark = others if others else (None, None)
+    out = []
+    for element in block.get("elements", []):
+        text = element.get("text", {})
+        label = text.get("text", "") if isinstance(text, dict) else str(text)
+        kind = html.escape(element.get("style", ""))
+        changed = f" {mark}" if labels is not None and label not in labels else ""
+        out.append(f'<span class="btn {kind}{changed}">{html.escape(label)}</span>')
+    return f'<div class="buttons">{"".join(out)}</div>'
+
+
+def builder_url(item):
+    blocks = item.get("blocks")
+    if not (isinstance(blocks, list) and blocks):
+        text = str(item.get("text", ""))
+        blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": text[i:i + SECTION_LIMIT]}}
+                  for i in range(0, max(len(text), 1), SECTION_LIMIT)]
+    return BUILDER + urllib.parse.quote(json.dumps({"blocks": blocks}, ensure_ascii=False), safe="")
+
+
+# ---------------------------------------------------------------- cards
+
+def slack_card(item, shown, others=None):
+    """One Slack message drawn as Slack draws it, its texts already carrying marks."""
+    if not str(item.get("text", "")).strip() and not item.get("blocks"):
+        return '<div class="card slack empty">Empty message</div>'
+    return (f'<div class="card slack"><div class="who"><span class="avatar">OSE</span>'
+            f'<strong>OSE automation</strong><span class="app">APP</span></div>'
+            f'<div class="body">{draw_blocks(item, shown, others)}</div>'
+            f'<a class="builder" href="{html.escape(builder_url(item))}" target="_blank" '
+            f'rel="noopener">Open in Block Kit Builder for the exact picture</a></div>')
+
+
+def email_card(item, subject, body):
+    return (f'<div class="card email"><div class="meta">To: {html.escape(str(item.get("to", "")))}'
+            f'</div><div class="subject">{close_marks(html.escape(subject, quote=False))}</div>'
+            f'<div class="mail">{close_marks(html.escape(body, quote=False))}</div></div>')
+
+
+def pair_cards(before, after):
+    """Cards for one message before and after, with what changed marked on both."""
+    kind = "email" if "subject" in (after or before or {}) else "slack"
+    cells = []
+    if kind == "email":
+        bs, as_ = str((before or {}).get("subject", "")), str((after or {}).get("subject", ""))
+        bb, ab = str((before or {}).get("body", "")), str((after or {}).get("body", ""))
+        if before and after:
+            bs, as_ = marked(bs, as_)
+            bb, ab = marked(bb, ab)
+        cells.append(email_card(before, bs, bb) if before else '<div class="card none">Not sent before</div>')
+        cells.append(email_card(after, as_, ab) if after else '<div class="card none">No longer sent</div>')
+        return kind, cells
+    bt, at = (texts(before) if before else []), (texts(after) if after else [])
+    if before and after:
+        # The texts are diffed as one, so a block added or dropped is marked as such.
+        left, right = marked(f"\n{BLOCK}\n".join(bt), f"\n{BLOCK}\n".join(at))
+        bt, at = left.split(f"\n{BLOCK}\n"), right.split(f"\n{BLOCK}\n")
+        bo, ao = (button_labels(after), "del"), (button_labels(before), "ins")
+    else:
+        bo = ao = None
+    cells.append(slack_card(before, bt, bo) if before else '<div class="card none">Not posted before</div>')
+    cells.append(slack_card(after, at, ao) if after else '<div class="card none">No longer posted</div>')
+    return kind, cells
+
+
+def same(before, after):
+    if before is None or after is None:
+        return False
+    if "subject" in after:
+        return all(str(before.get(k, "")) == str(after.get(k, "")) for k in ("subject", "body", "to"))
+    return texts(before) == texts(after) and button_labels(before) == button_labels(after)
+
+
+# ---------------------------------------------------------------- items
+
+def message_items(previews):
+    """One review item per render node, its messages paired before and after."""
+    items = []
+    for preview in previews:
+        sides = preview["sides"]
+        before_side, after_side = (None, sides[0]) if len(sides) == 1 else (sides[0], sides[1])
+        befores = (before_side or {}).get("messages") or []
+        afters = after_side.get("messages") or []
+        if before_side and not before_side.get("present"):
+            befores = None
+        errors = [side.get("error") for side in sides if side.get("error")]
+        rows, changed, kinds = [], 0, set()
+        unchanged_only = len(sides) == 1 and after_side.get("title") == "unchanged"
+        for index in range(max(len(befores or []), len(afters))):
+            before = befores[index] if befores and index < len(befores) else None
+            after = afters[index] if index < len(afters) else None
+            if unchanged_only:
+                before = after
+            kind, cells = pair_cards(before, after)
+            kinds.add(kind)
+            is_same = same(before, after)
+            changed += not is_same
+            rows.append({"same": is_same, "cells": cells})
+        if befores is None:
+            status = "new"
+        elif not after_side.get("present", True):
+            status = "removed"
+        elif errors:
+            status = "error"
+        elif changed:
+            status = "changed"
+        else:
+            status = "same"
+        items.append({"group": "Emails" if kinds == {"email"} else "Slack messages",
+                      "title": preview["name"], "files": preview["files"], "status": status,
+                      "errors": errors, "rows": rows, "extra": ""})
+    return items
+
+
+def form_pages(text):
+    export = json.loads(text)
+    return {node["name"]: node["parameters"] for node in export["nodes"]
+            if node["type"] == "n8n-nodes-base.form"
+            and node["parameters"].get("operation", "page") == "page"}
+
+
+def changed_form_pages(base):
+    """Form pages whose parameters differ between the fork point and the checkout."""
+    try:
+        old = form_pages(git("show", f"{base}:{FORM_EXPORT}"))
+    except subprocess.CalledProcessError:
+        old = {}
+    new = form_pages(open(os.path.join(ROOT, FORM_EXPORT)).read())
+    return [name for name in new if old.get(name) != new[name]], old
+
+
+def slugify(name):
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def text_diff(before, after, context=1):
+    """The page's text, both sides in one, unchanged stretches folded to a line."""
+    lines = unified(before, after).split("\n")
+    keep = set()
+    for index, line in enumerate(lines):
+        if any(mark in line for mark in (INS, DEL)):
+            keep.update(range(index - context, index + context + 1))
+    out, skipped = [], 0
+    for index, line in enumerate(lines):
+        if index in keep:
+            if skipped:
+                out.append(f'<div class="skip">{skipped} unchanged line{"s" if skipped != 1 else ""}</div>')
+                skipped = 0
+            out.append(f"<div>{close_marks(html.escape(line)) or '&nbsp;'}</div>")
+        else:
+            skipped += 1
+    if skipped and out:
+        out.append(f'<div class="skip">{skipped} unchanged line{"s" if skipped != 1 else ""}</div>')
+    if not out:
+        return '<p class="folded">The text on the page did not change. Look at the screenshots for the rest.</p>'
+    return f'<div class="pagetext">{"".join(out)}</div>'
+
+
+def form_items(base, out):
+    names, old = changed_form_pages(base)
+    if not names:
+        return [], 0
+    form_dir = os.path.join(out, "form")
+    shutil.rmtree(form_dir, ignore_errors=True)
+    os.makedirs(form_dir)
+    before_export = os.path.join(form_dir, "form-before.json")
+    open(before_export, "w").write(git("show", f"{base}:{FORM_EXPORT}") if old else "")
+    failed = 0
+    pages = sum((["--page", name] for name in names), [])
+    run = subprocess.run([sys.executable, os.path.join(SCRIPTS, "form-preview.py"),
+                          "--out", os.path.join(form_dir, "after"), *pages])
+    failed |= run.returncode
+    existing = sum((["--page", name] for name in names if name in old), [])
+    if existing:
+        run = subprocess.run([sys.executable, os.path.join(SCRIPTS, "form-preview.py"),
+                              "--export", before_export,
+                              "--out", os.path.join(form_dir, "before"), *existing])
+        failed |= run.returncode
+    os.remove(before_export)
+    items = []
+    for name in names:
+        png = f"{slugify(name)}.png"
+        cells, shown = [], {}
+        for side, missing in (("before", "Not on the form before"), ("after", "Failed to render")):
+            path = os.path.join(form_dir, side, png)
+            text = os.path.join(form_dir, side, f"{slugify(name)}.txt")
+            shown[side] = open(text, encoding="utf-8").read() if os.path.exists(text) else None
+            if os.path.exists(path):
+                src = html.escape(f"form/{side}/{png}")
+                cells.append(f'<div class="card shot"><a href="{src}" target="_blank">'
+                             f'<img class="{side}" src="{src}" alt=""></a></div>')
+            else:
+                cells.append(f'<div class="card none">{missing}</div>')
+        extra = ""
+        if shown["after"] is not None:
+            extra = ('<h3>Text on the page</h3>'
+                     + text_diff(shown["before"] or "", shown["after"]))
+        items.append({"group": "Form", "title": name, "files": ["form-ose.json"],
+                      "status": "changed" if name in old else "new", "errors": [],
+                      "rows": [{"same": False, "cells": cells}], "extra": extra})
+    return items, failed
+
+
+# ---------------------------------------------------------------- page
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review: {branch}</title>
+<style>
+:root {{ --bg:#f4f4f5; --panel:#fff; --fg:#1d1c1d; --muted:#616061; --line:#e3e3e6;
+  --accent:#1264a3; --ins:#c9f2d2; --ins-fg:#0b5d1e; --del:#fdd8d6; --del-fg:#8a1c17;
+  --side:#19171d; --side-fg:#d1d2d3; --side-active:#1164a3; }}
+* {{ box-sizing:border-box; }}
+body {{ margin:0; font:15px/1.46 -apple-system, BlinkMacSystemFont, "Segoe UI", Lato, sans-serif;
+  color:var(--fg); background:var(--bg); display:grid; grid-template-columns:300px 1fr; height:100vh; }}
+aside {{ background:var(--side); color:var(--side-fg); overflow:auto; padding:16px 0; }}
+aside h1 {{ font-size:15px; margin:0 16px 4px; color:#fff; overflow-wrap:anywhere; }}
+aside .sub {{ font-size:12px; margin:0 16px 12px; color:#9a9b9d; }}
+aside .progress {{ margin:0 16px 12px; font-size:12px; }}
+aside label.filter {{ display:block; margin:0 16px 12px; font-size:13px; }}
+aside h2 {{ font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:#9a9b9d; margin:16px 16px 4px; }}
+aside a {{ display:flex; gap:8px; align-items:center; padding:5px 16px; color:var(--side-fg); text-decoration:none; font-size:14px; }}
+aside a:hover {{ background:#27242c; }}
+aside a.active {{ background:var(--side-active); color:#fff; }}
+aside a .dot {{ width:8px; height:8px; border-radius:50%; flex:none; }}
+aside a .t {{ flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }}
+aside a .tick {{ font-size:12px; opacity:0; }}
+aside a.done .tick {{ opacity:1; }}
+.dot.new, .badge.new {{ background:#2bac76; }} .dot.changed, .badge.changed {{ background:#e8a723; }}
+.dot.same, .badge.same {{ background:#616061; }} .dot.removed, .badge.removed, .dot.error, .badge.error {{ background:#e01e5a; }}
+.legend {{ margin:0 16px; font-size:12px; color:#9a9b9d; }}
+.legend ins, .legend del {{ padding:0 3px; }}
+main {{ overflow:auto; padding:0 32px 48px; }}
+.bar {{ position:sticky; top:0; z-index:2; background:var(--bg); display:flex; gap:8px; align-items:center;
+  justify-content:flex-end; padding:12px 0; border-bottom:1px solid var(--line); margin-bottom:16px; }}
+.bar .where {{ margin-right:auto; color:var(--muted); font-size:13px; }}
+.bar button {{ font:inherit; padding:5px 14px; border-radius:6px; border:1px solid var(--line); background:var(--panel); cursor:pointer; }}
+.bar button.primary {{ background:#007a5a; color:#fff; border-color:#007a5a; }}
+.item {{ display:none; max-width:1400px; }}
+.item.show {{ display:block; }}
+.head {{ display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; margin-bottom:4px; }}
+.head h2 {{ margin:0; font-size:20px; }}
+.badge {{ font-size:12px; padding:2px 8px; border-radius:10px; color:#fff; }}
+.files {{ color:var(--muted); font-size:13px; margin-bottom:16px; }}
+.error {{ color:#e01e5a; white-space:pre-wrap; }}
+.cols {{ display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px; }}
+.colhead {{ font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin-bottom:-8px; }}
+h3 {{ font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:8px 0; font-weight:600; }}
+.row.same {{ display:none; }}
+body.all .row.same {{ display:grid; opacity:.6; }}
+.folded {{ color:var(--muted); font-size:13px; margin:0 0 16px; }}
+body.all .folded.rows {{ display:none; }}
+.card {{ background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 16px; min-width:0; }}
+.card.none {{ color:var(--muted); font-style:italic; display:flex; align-items:center; justify-content:center; min-height:60px; }}
+.slack .who {{ display:flex; gap:8px; align-items:center; margin-bottom:4px; }}
+.avatar {{ width:36px; height:36px; border-radius:6px; flex:none; color:#fff; font-size:11px; font-weight:700;
+  display:flex; align-items:center; justify-content:center; background:linear-gradient(90deg,#043E5C,#F7AD1A); }}
+.app {{ font-size:10px; background:#e8e8e8; color:#616061; padding:0 4px; border-radius:3px; }}
+.slack .body {{ overflow-wrap:anywhere; }}
+.slack .section div, .slack .context div {{ min-height:1.46em; }}
+.slack .section + .section {{ margin-top:8px; }}
+.slack .header {{ font-weight:900; font-size:18px; margin:4px 0; }}
+.slack .context {{ font-size:12px; color:var(--muted); margin-top:4px; }}
+.slack hr {{ border:0; border-top:1px solid var(--line); margin:8px 0; }}
+.slack blockquote {{ margin:4px 0; padding-left:12px; border-left:4px solid #ddd; }}
+.slack a {{ color:var(--accent); }}
+.mention {{ background:#e8f5fa; color:#1264a3; border-radius:3px; padding:0 2px; }}
+code {{ font:12px ui-monospace, monospace; background:#f6f6f6; border:1px solid #e3e3e3; color:#c01343; padding:1px 3px; border-radius:3px; }}
+.emoji-name {{ font-size:12px; background:#eee; border-radius:3px; padding:0 3px; }}
+.buttons {{ display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; }}
+.btn {{ border:1px solid #c7c7c7; border-radius:4px; padding:3px 12px; font-weight:700; font-size:14px; background:#fff; }}
+.btn.primary {{ background:#007a5a; color:#fff; border-color:#007a5a; }}
+.btn.danger {{ color:#e01e5a; }}
+.btn.ins {{ outline:3px solid #2bac76; outline-offset:2px; }}
+.btn.del {{ outline:3px solid #e01e5a; outline-offset:2px; text-decoration:line-through; }}
+a.builder {{ display:inline-block; margin-top:10px; font-size:12px; color:var(--muted); }}
+.email .meta {{ font-size:12px; color:var(--muted); }}
+.email .subject {{ font-weight:700; font-size:16px; margin:4px 0 12px; padding-bottom:8px; border-bottom:1px solid var(--line); }}
+.email .mail {{ white-space:pre-wrap; overflow-wrap:anywhere; }}
+.shot {{ padding:0; overflow:hidden; }}
+.shot a {{ display:block; position:relative; }}
+.shot img {{ display:block; width:100%; height:auto; }}
+.band {{ position:absolute; left:0; right:0; pointer-events:none; }}
+.band.ins {{ background:rgba(43,172,118,.28); box-shadow:inset 6px 0 0 #2bac76; }}
+.band.del {{ background:rgba(224,30,90,.25); box-shadow:inset 6px 0 0 #e01e5a; }}
+.pagetext {{ background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 16px;
+  white-space:pre-wrap; overflow-wrap:anywhere; margin-bottom:16px; font-size:14px; }}
+.pagetext .skip {{ color:var(--muted); font-size:12px; font-style:italic; border-top:1px dashed var(--line);
+  border-bottom:1px dashed var(--line); margin:4px 0; }}
+ins {{ background:var(--ins); color:var(--ins-fg); text-decoration:none; border-radius:2px; }}
+del {{ background:var(--del); color:var(--del-fg); border-radius:2px; }}
+</style></head><body>
+<aside>
+<h1>Review: {branch}</h1>
+<p class="sub">Before is {base_label}. After is this checkout.</p>
+<p class="progress"><span id="done">0</span> of {count} reviewed</p>
+<label class="filter"><input type="checkbox" id="all"> Show messages that did not change</label>
+<p class="legend"><ins>added</ins> <del>removed</del> · j / k or arrows to move, r to mark reviewed</p>
+{nav}
+</aside>
+<main>
+<div class="bar"><span class="where" id="where"></span><button id="prev">← Previous</button>
+<button id="mark" class="primary">Mark reviewed</button><button id="next">Next →</button></div>
+{items}
+</main>
+<script>
+const ids = {ids};
+const key = 'review:' + {branch_json};
+const done = new Set(JSON.parse(localStorage.getItem(key) || '[]').filter(id => ids.includes(id)));
+let at = Math.max(0, ids.indexOf(location.hash.slice(1)));
+function show(i) {{
+  if (!ids.length) return;
+  at = (i + ids.length) % ids.length;
+  document.querySelectorAll('.item').forEach(e => e.classList.toggle('show', e.id === ids[at]));
+  document.querySelectorAll('aside a').forEach(e => e.classList.toggle('active', e.dataset.id === ids[at]));
+  history.replaceState(null, '', '#' + ids[at]);
+  document.querySelector('main').scrollTop = 0;
+  document.getElementById('where').textContent = (at + 1) + ' of ' + ids.length;
+  paint();
+  shots(document.getElementById(ids[at]));
+}}
+function paint() {{
+  document.querySelectorAll('aside a').forEach(e => e.classList.toggle('done', done.has(e.dataset.id)));
+  document.getElementById('done').textContent = done.size;
+  document.getElementById('mark').textContent = done.has(ids[at]) ? 'Reviewed ✓' : 'Mark reviewed';
+}}
+function mark() {{
+  done.has(ids[at]) ? done.delete(ids[at]) : done.add(ids[at]);
+  localStorage.setItem(key, JSON.stringify([...done]));
+  if (done.has(ids[at])) show(at + 1); else paint();
+}}
+// What changed on a form screenshot: rows of pixels are hashed and the two lists diffed,
+// so a block that only moved down is not marked and one that changed or is new is.
+async function rows(img) {{
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+  const context = canvas.getContext('2d', {{ willReadFrequently: true }});
+  context.drawImage(img, 0, 0);
+  const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+  const width = canvas.width * 4, out = new Array(canvas.height);
+  for (let y = 0; y < canvas.height; y++) {{
+    let hash = 2166136261 ^ canvas.width;
+    for (let i = y * width, end = i + width; i < end; i += 4)
+      hash = Math.imul(hash ^ (data[i] | data[i + 1] << 8 | data[i + 2] << 16), 16777619);
+    out[y] = hash >>> 0;
+  }}
+  return out;
+}}
+function runs(hashes) {{
+  const out = [];
+  for (let y = 0; y < hashes.length; y++) {{
+    const last = out[out.length - 1];
+    if (last && last.hash === hashes[y]) last.end = y + 1;
+    else out.push({{ hash: hashes[y], start: y, end: y + 1 }});
+  }}
+  return out;
+}}
+function unmatched(a, b) {{
+  // Runs of identical rows are one token, keyed by their height too, so a gap that grew is a change.
+  const ka = a.map(r => r.hash + ':' + (r.end - r.start)), kb = b.map(r => r.hash + ':' + (r.end - r.start));
+  let lo = 0;
+  while (lo < ka.length && lo < kb.length && ka[lo] === kb[lo]) lo++;
+  let ha = ka.length, hb = kb.length;
+  while (ha > lo && hb > lo && ka[ha - 1] === kb[hb - 1]) {{ ha--; hb--; }}
+  const n = ha - lo, m = hb - lo, keepA = new Uint8Array(ka.length), keepB = new Uint8Array(kb.length);
+  for (let i = 0; i < lo; i++) keepA[i] = keepB[i] = 1;
+  for (let i = ha; i < ka.length; i++) keepA[i] = 1;
+  for (let j = hb; j < kb.length; j++) keepB[j] = 1;
+  if (n && m && n * m <= 16e6) {{
+    const table = new Uint16Array((n + 1) * (m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+      table[i * (m + 1) + j] = ka[lo + i] === kb[lo + j] ? table[(i + 1) * (m + 1) + j + 1] + 1
+        : Math.max(table[(i + 1) * (m + 1) + j], table[i * (m + 1) + j + 1]);
+    let i = 0, j = 0;
+    while (i < n && j < m) {{
+      if (ka[lo + i] === kb[lo + j]) {{ keepA[lo + i] = keepB[lo + j] = 1; i++; j++; }}
+      else if (table[(i + 1) * (m + 1) + j] >= table[i * (m + 1) + j + 1]) i++;
+      else j++;
+    }}
+  }}
+  return [a.filter((_, i) => !keepA[i]), b.filter((_, j) => !keepB[j])];
+}}
+async function shots(item) {{
+  const before = item.querySelector('img.before'), after = item.querySelector('img.after');
+  if (!before || !after || item.dataset.marked) return;
+  item.dataset.marked = '1';
+  const [a, b] = await Promise.all([rows(before), rows(after)]);
+  const [gone, added] = unmatched(runs(a), runs(b));
+  for (const [img, changed, kind] of [[before, gone, 'del'], [after, added, 'ins']]) {{
+    const height = img.naturalHeight, merged = [];
+    for (const run of changed) {{
+      const last = merged[merged.length - 1];
+      if (last && run.start - last.end < 8) last.end = run.end; else merged.push({{ ...run }});
+    }}
+    for (const run of merged) {{
+      const band = document.createElement('div');
+      band.className = 'band ' + kind;
+      band.style.top = (run.start / height * 100) + '%';
+      band.style.height = Math.max((run.end - run.start) / height * 100, .3) + '%';
+      img.parentElement.appendChild(band);
+    }}
+  }}
+  const note = item.querySelector('.shotnote');
+  if (note) note.textContent = (gone.length || added.length)
+    ? 'Green bands on the right are new or changed, red bands on the left are gone or changed. Click a screenshot to open it full size.'
+    : 'The screenshots are the same pixel for pixel.';
+}}
+document.querySelectorAll('aside a').forEach(e => e.addEventListener('click', ev => {{
+  ev.preventDefault(); show(ids.indexOf(e.dataset.id)); }}));
+document.getElementById('prev').onclick = () => show(at - 1);
+document.getElementById('next').onclick = () => show(at + 1);
+document.getElementById('mark').onclick = mark;
+document.getElementById('all').onchange = e => document.body.classList.toggle('all', e.target.checked);
+document.addEventListener('keydown', e => {{
+  if (e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'j' || e.key === 'ArrowRight' || e.key === 'ArrowDown') {{ e.preventDefault(); show(at + 1); }}
+  if (e.key === 'k' || e.key === 'ArrowLeft' || e.key === 'ArrowUp') {{ e.preventDefault(); show(at - 1); }}
+  if (e.key === 'r') mark();
+}});
+show(at);
+</script>
+</body></html>
+"""
+
+LABEL = {"new": "new", "changed": "changed", "same": "output unchanged", "removed": "removed",
+         "error": "failed"}
+
+
+def render_item(index, item):
+    rows, folded = [], 0
+    for row in item["rows"]:
+        folded += row["same"]
+        rows.append(f'<div class="cols row{" same" if row["same"] else ""}">{"".join(row["cells"])}</div>')
+    note = ""
+    if item["rows"] and folded == len(item["rows"]):
+        note = ('<p class="folded rows">The node changed but every message it renders for the samples '
+                'is the same. Tick "Show messages that did not change" to see them.</p>')
+    elif folded:
+        note = (f'<p class="folded rows">{folded} message{"s" if folded != 1 else ""} from this node\'s other '
+                f'sample rows did not change and {"are" if folded != 1 else "is"} folded away.</p>')
+    if item["group"] == "Form" and item["status"] == "changed":
+        note += '<p class="folded shotnote">Comparing the screenshots…</p>'
+    errors = "".join(f'<p class="error">{html.escape(str(e))}</p>' for e in item["errors"])
+    head = '<div class="cols"><div class="colhead">Before</div><div class="colhead">After</div></div>'
+    body = (f'<div class="head"><h2>{html.escape(item["title"])}</h2>'
+            f'<span class="badge {item["status"]}">{LABEL[item["status"]]}</span></div>'
+            f'<div class="files">{html.escape(", ".join(item["files"]))}</div>'
+            f'{errors}{item["extra"]}{head if rows else ""}{note}{"".join(rows)}')
+    # The id carries a hash of what is shown, so an item a new run changed is no longer
+    # marked reviewed.
+    digest = hashlib.sha1(body.encode()).hexdigest()[:8]
+    ident = f"{slugify(item['title'])}-{digest}"
+    return ident, f'<section class="item" id="{ident}">{body}</section>'
+
+
+def page(items, out, branch, base_label):
+    order = {"Slack messages": 0, "Emails": 1, "Form": 2}
+    rank = {"error": 0, "new": 1, "changed": 2, "removed": 3, "same": 4}
+    items = sorted(items, key=lambda i: (order[i["group"]], rank[i["status"]], i["title"]))
+    ids, sections, nav, group = [], [], [], None
+    for index, item in enumerate(items):
+        ident, section = render_item(index, item)
+        ids.append(ident)
+        sections.append(section)
+        if item["group"] != group:
+            group = item["group"]
+            nav.append(f"<h2>{html.escape(group)}</h2>")
+        nav.append(f'<a href="#{ident}" data-id="{ident}"><span class="dot {item["status"]}"></span>'
+                   f'<span class="t">{html.escape(item["title"])}</span><span class="tick">✓</span></a>')
+    if not items:
+        sections.append('<p>No message, email or form page differs from the base.</p>')
+    os.makedirs(out, exist_ok=True)
+    path = os.path.join(out, "index.html")
+    open(path, "w").write(PAGE.format(
+        branch=html.escape(branch), branch_json=json.dumps(branch), base_label=html.escape(base_label),
+        count=len(items), nav="".join(nav), items="".join(sections), ids=json.dumps(ids)))
+    return path
+
+
+def serve(out, port):
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=out)
+    try:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
+    except OSError as error:
+        raise SystemExit(f"cannot serve on 127.0.0.1:{port} ({error.strerror}). "
+                         "Pick another port with --serve-only --serve PORT.")
+    print(f"serving http://127.0.0.1:{port}/", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+def messages(base, out):
+    """Runs message-preview.py and turns what it wrote into items."""
+    target = os.path.join(out, "messages")
+    shutil.rmtree(target, ignore_errors=True)
+    run = subprocess.run([sys.executable, os.path.join(SCRIPTS, "message-preview.py"),
+                          "--base", base, "--out", target], capture_output=True, text=True)
+    sys.stdout.write(run.stdout)
+    sys.stderr.write(run.stderr)
+    data = os.path.join(target, "messages.json")
+    if os.path.exists(data):
+        return message_items(json.load(open(data))), run.returncode
+    if run.returncode:
+        # It stopped before rendering anything, such as on a missing fixture entry, which
+        # must not read as "no message changed".
+        return [{"group": "Slack messages", "title": "message-preview.py failed", "files": [],
+                 "status": "error", "errors": [(run.stderr or run.stdout)[-2000:]], "rows": [],
+                 "extra": ""}], run.returncode
+    return [], 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--base", default="origin/main", help="git ref to compare against")
+    parser.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "review-preview"))
+    parser.add_argument("--no-messages", action="store_true", help="skip Slack messages and emails")
+    parser.add_argument("--no-form", action="store_true", help="skip the form pages")
+    parser.add_argument("--serve", type=int, metavar="PORT",
+                        help="after the run, serve the page on 127.0.0.1:PORT until interrupted")
+    parser.add_argument("--serve-only", action="store_true",
+                        help="skip the run and serve what --out already holds")
+    args = parser.parse_args()
+
+    if args.serve_only:
+        if not os.path.exists(os.path.join(args.out, "index.html")):
+            raise SystemExit(f"{args.out} holds no index.html. Run without --serve-only first.")
+        serve(args.out, args.serve or 8777)
+        return
+
+    fork = git("merge-base", "HEAD", args.base).strip()
+    branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
+    if branch == "HEAD":
+        branch = git("rev-parse", "--short", "HEAD").strip()
+    items, failed = [], 0
+    os.makedirs(args.out, exist_ok=True)
+    if not args.no_messages:
+        found, code = messages(args.base, args.out)
+        items += found
+        failed |= code
+    if not args.no_form:
+        form, form_failed = form_items(fork, args.out)
+        items += form
+        failed |= form_failed
+    print(page(items, args.out, branch, f"{args.base} at {fork[:7]}"))
+    if args.serve:
+        serve(args.out, args.serve)
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

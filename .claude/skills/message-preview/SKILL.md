@@ -35,24 +35,40 @@ at the point where the branch left it, so changes merged since then are not show
 `no message differs`, nothing changed and it writes no page. `--node` takes the
 render node or the Slack or email node it feeds. The run writes `index.html` into
 `--out`, and `builder-links.txt` with one Block Kit Builder link per Slack message, in
-the order it printed them. It exits 1 if a node threw or sent nothing for its sample.
+the order it printed them. It also writes `messages.json`, the same
+previews as data, which `review-preview.py` draws. It exits 1 if a node threw or
+sent nothing for its sample.
 
 ## Show it
 
-1. Read the messages in `index.html` yourself and fix anything wrong first. The
-   page does not highlight what changed, so compare before and after line by line.
-2. Show every Slack message as its Block Kit Builder link, before and after
-   alike. Open them with `xargs -n 1 open < /path/to/out/builder-links.txt`.
-   Put each link in your reply, labeled with the message and whether it is
-   before or after. Never hand the user `index.html` or any `file://` path
-   for a Slack message. Builder shows the message as Slack does, and the page
-   does not.
-   Quote the changed line in your reply when the change is easy to miss
-   side by side.
-3. Open `index.html` only for an email, which Builder cannot show, or to check
-   indentation yourself, since Builder drops leading spaces.
-4. Tell them which messages changed and what to look at, one line each. Builder
-   needs them signed in to Slack and nothing more.
+Show the reviewer one page on localhost. It holds every message, email and form
+page the branch changed, so they need no Builder tab per message:
+
+1. Read the messages yourself first and fix anything wrong.
+2. Start the review page in the background (Bash `run_in_background`). It runs
+   this script and `form-preview.py` for whatever the branch changed, then serves
+   the result on 127.0.0.1 only:
+   ```bash
+   python3 automation/scripts/review-preview.py --out /path/to/out --serve 8777
+   ```
+3. Wait until it prints `serving http://127.0.0.1:8777/`, then run
+   `open http://127.0.0.1:8777/` and give the user the URL. If the port is taken
+   it says so: pick another, with `--serve-only` to skip the rerun.
+4. Tell them which items changed and what to look at, one line each. Quote the
+   changed line in your reply when the change is easy to miss.
+5. Leave the server running while they review, and stop it when they are done.
+
+The page draws each Slack message from the blocks Slack shows, with emoji, bold,
+links, quotes and buttons. It marks added and removed words, and an added or
+removed button, on the before and after cards. Rows of a changed node that render
+the same are folded behind a toggle. Each Slack card keeps its Block Kit Builder
+link, which is the exact Slack picture. Point the user at it when a message's
+look matters, such as a long one or one with blocks the page does not draw, and
+not as the default. `builder-links.txt` still lists every link.
+
+Run this script alone, with `--node` or `--all`, for a message the branch did not
+change, or to check output in the terminal. Its own `index.html` shows raw text
+only. The review page reads the `messages.json` it writes beside it.
 
 ## Change the samples
 
@@ -78,7 +94,10 @@ The preview differs from the real message in the following ways:
 - The workflows post Slack text, and Builder only renders blocks, so each message
   is shown as `section` blocks. Bold, italics, emoji, links, and line breaks match.
   Builder drops leading spaces that indent a line, so judge indentation from the
-  raw text on the page.
+  raw text on this script's own page.
+- The review page draws Slack's markup itself. It knows the emoji the workflows
+  use and shows any other shortcode by name in a grey pill, so a typo stays
+  visible. Builder is the reference when the two disagree.
 - A section holds 3000 characters, so a longer Slack message appears as several
   sections in Builder. It still posts as one message.
 - Thread links and mentions point at sample IDs and go nowhere.
