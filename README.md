@@ -91,7 +91,8 @@ are: the project fits, it belongs with another host, it is not open source, or
 the evidence is unclear. The first verdict sets which invitation email the
 applicant receives, and the review itself goes into the Slack thread. The second
 read runs after a submission. It reads the answers and the project's README, then posts
-one paragraph and a verdict of its own.
+one paragraph, a verdict of its own, and a separate list of what it found
+unclear or could not check.
 
 Both reads are advisory. Neither one recommends an approval or a rejection, and
 a person makes the decision. The workflows run on

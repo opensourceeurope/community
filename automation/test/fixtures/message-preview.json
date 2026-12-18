@@ -377,10 +377,24 @@
           "slug": "sample-collective",
           "slack_channel_id": "C0SAMPLE",
           "slack_thread_ts": "1730000000.000100",
-          "summary_verdict": "fits",
-          "summary_confidence": 0.86,
+          "summary_verdict": "unclear",
+          "summary_confidence": 0.6,
           "readme_source": "https://example.org/sample/parser/README.md",
-          "summary_description": "Sample Collective maintains a parser for open data formats under Apache-2.0, developed in public since 2019. It expects about 10,000 EUR a year from individual donors and one sponsor, spent on hosting and a yearly meetup, paid out in Germany and Portugal."
+          "summary_description": "Sample Collective maintains a parser for open data formats under Apache-2.0, developed in public since 2019. It expects about 10,000 EUR a year from individual donors and one sponsor, spent on hosting and a yearly meetup, paid out in Germany and Portugal.",
+          "summary_open_points": [
+            "The form names Apache-2.0, but the repository host found no licence file in the repository, so the licence could not be confirmed.",
+            "The answers name one company sponsor without saying whether it sells services around the parser, so <!channel> & the commercial tie could not be checked."
+          ]
+        },
+        {
+          "slug": "sample-community",
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000200",
+          "summary_verdict": "fits",
+          "summary_confidence": 0.85,
+          "readme_source": "",
+          "summary_description": "Sample Community runs monthly meetups on open source tooling in two European cities, with talks and slides published on its website. It expects about 2,000 EUR a year from local sponsors, spent on venues and speaker travel.",
+          "summary_open_points": []
         }
       ]
     }
