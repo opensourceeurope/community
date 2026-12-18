@@ -13,7 +13,9 @@ application. A person approves or rejects, with the Approve and Reject
 buttons in the application's Slack thread. Those buttons are the way to
 decide. A decision made directly in the Open Collective dashboard is still
 recorded and still gets the template email. It saves no form answers on
-Open Collective and leaves no private note. A button
+Open Collective and leaves no private note. It also skips the sanctions
+screen gate, so when the screen was not clear the thread reply about the
+decision carries an alarm to check the admins now. A button
 opens a dialog where that person edits the closing email and writes an
 optional private note, and asks them to confirm both before anything is sent.
 Only that confirmation calls Open Collective, and nothing else in the
@@ -142,11 +144,12 @@ The following table lists each workflow:
 | `apply 1b — catch-up` | `intake-sweep.json` | `SWEEP_CRON`, and every five minutes after a failed run until a run succeeds | Fetches applications and decisions the webhook missed, and withdrawals, for which Open Collective sends no webhook. |
 | `apply 2 — AI review` | `review.json` | A direct call from apply 1a or 1b, and `SWEEP_CRON` as the catch-up | Writes an advisory verdict on every row at stage `applied`, and posts it in the application's Slack thread. The Collective's admins and their public profile links follow it. |
 | `apply 3 — follow-up` | `followup.json` | `FOLLOWUP_CRON`, every five minutes, for all three branches, and a direct call from apply 2 | Sends the form invitation for every reviewed row still pending on Open Collective. When a decision got there first, it posts in the thread instead. The verdict picks the email. The email asks for legal names now when an admin has none on Open Collective. After the form, it checks every admin's legal name on Open Collective again, at most every `LEGAL_NAME_CHECK_MINUTES`, and replies in the thread when the answer changes. While a name is missing it emails the applicant up to `LEGAL_NAME_REMINDERS` legal name reminders, then posts a final call with the Approve and Reject buttons. A Collective with a single admin hears that a second admin is needed before an admin invoices paid work. While the applicant has not started the form it also sends up to `FORM_REMINDERS` reminders and then the Slack escalation, all derived from timestamps. The escalation carries the Approve and Reject buttons, so a person can close a silent application from the thread. |
+| `apply 3b — sanctions screening` | `sanctions-screening.json` | Every ten minutes | Screens the admins of every application that shows the Approve button against the sanctions lists, through OpenSanctions. It starts once apply 3 has found a legal name for every admin, since Approve waits for that anyway, and on an escalated application, which apply 3 does not check, without waiting. It reads each admin and their legal name on Open Collective at most every `SANCTIONS_CHECK_MINUTES`, and sends OpenSanctions each admin's legal name, nothing else, only when an admin or a name changed since the last screen. It sends no country, because the applicant picks it and a different one lowers the score of a real match. It records `clear`, `possible_match`, `missing_name`, or `failed` on the row and replies in the thread when that changes, except for `missing_name` on an application waiting for a decision, which apply 3's legal name replies already cover. A possible match names the admin by public name and the listed entry with its link, never the legal name, and carries a Not the same person button. A refused key or empty credit balance fails the run, so the failure alert fires. Nothing here decides, rejects, or emails anyone. |
 | `apply 4 — application form` | `form-ose.json` | `/form/apply-ose` | The step 2 form. Page 1 checks the state table and asks what the applicant is. The answer sets whether page 2 asks about a repository or about a community. Page 1 also tells the applicant what is automated, and where a Mistral model on Scaleway reads the application and what it writes. It says that a person makes every decision. It says that the answers are kept on the Open Collective application, where only OSE's admins and the Collective's own admins can read them. It links to this code and the AI policy. Page 3 asks whether the project is already a legal entity. The answer sets whether page 4 opens by asking what kind and where. After page 4, a page built from the Collective's admin list asks whether every admin is at least 18 and where each one lives. Page 5 also asks, optionally, for a second admin's name and email. Page 6 shows the whole application back for correction and ends with an optional question about the form itself. Answers persist after every page, and a submission puts them in the application's Slack thread. |
 | `apply 5 — application summary` | `summary.json` | A direct call from apply 4, and `SUMMARY_CRON` as the catch-up | Reads a submitted form and the project's README. It then posts a verdict, a confidence, a one-paragraph description, and a marked list of what it found unclear or could not check into the thread. It is advisory, like the review, and it recommends no decision. The list states open points rather than questions, because the reviewer chooses which answers to follow up. It also posts a payout country check, described in "Payout countries". |
-| `apply 6 — decision from Slack: approve, reject or ask the applicant from its thread` | `decide-from-slack.json` | `POST /webhook/slack-interactions`, Slack's interactivity requests | Answers the Approve and Reject buttons in the thread. apply 4 posts them when the form arrives, and apply 3 posts them with an escalation. Every request must carry Slack's signature, made less than five minutes ago, and come from a Slack user listed in `SLACK_DECIDERS`. Approve is refused until every admin has a legal name on Open Collective. apply 3 checks that and records it on the row. When the row does not say complete and Approve is not an override, a click by a person in `SLACK_DECIDERS` asks Open Collective at once, so a name added since apply 3's last check opens Approve without waiting, and Confirm asks again. After apply 3's final call, or on an escalated application, Approve works anyway, and the dialog and the thread reply say it was an override. A click opens a dialog with the closing email prefilled from the template and a field for a private note. A view then shows both for confirmation. Confirm claims the row and saves the edited email on it. It asks Open Collective to approve or reject, with no message of its own. It saves the applicant's form answers on the application as `customData`, one readable text under `applicationForm`. It posts the note as a comment only host admins see, and replies in the thread. The Collective's admins can read `customData`, so it holds only what the applicant wrote, never the AI review or a reviewer's words. apply 6 sends no decision email and records no decision. apply 1a or 1b does both, as for a decision made on Open Collective, and uses the edited email instead of the template. Approve's email starts from `decision-approved-payout-problem` when the payout check found a country where OSE may not be able to pay, as apply 1a and 1b do for a dashboard decision. Ask the applicant opens a dialog with an editable subject and email, from `question-payout-problem` when the payout check found such a country and from `question` otherwise, whose placeholder must be replaced. It works at any stage and decides nothing. A view shows the email for confirmation, and Send checks `SLACK_DECIDERS` again, sends the email under `DRY_RUN` like every applicant email, records `last_question_at` and `last_question_by` on the row once it was sent, and replies in the thread with what was sent. |
+| `apply 6 — decision from Slack: approve, reject or ask the applicant from its thread` | `decide-from-slack.json` | `POST /webhook/slack-interactions`, Slack's interactivity requests | Answers the Approve and Reject buttons in the thread. apply 4 posts them when the form arrives, and apply 3 posts them with an escalation. Every request must carry Slack's signature, made less than five minutes ago, and come from a Slack user listed in `SLACK_DECIDERS`. Approve is refused until every admin has a legal name on Open Collective and every admin is screened against the sanctions lists, with no match or with each possible match marked as not the same person. apply 3 checks the legal names and apply 3b screens, and each records its answer on the row. When the row does not say complete and Approve is not an override, a click by a person in `SLACK_DECIDERS` asks Open Collective at once, so a name added since apply 3's last check opens Approve without waiting, and Confirm asks again. After apply 3's final call, or on an escalated application, the legal name check alone lets Approve through as an override. The sanctions screen has no override, and it needs every legal name, so in practice Approve waits for all of them. The click reads the screen from the row, and Confirm screens the admins once more, on the admins Open Collective lists at that moment, before deciding. When that finds a match the thread has not seen, Confirm has apply 3b screen again, so the match reaches the thread with its Not the same person button. Not the same person, on a possible match reply, opens a dialog listing the open matches with a required reason. Mark checks `SLACK_DECIDERS` again, refuses when the row was screened again since the dialog opened, records the clearance in `sanctions_clearances`, and says who marked what and why in the thread. A click opens a dialog with the closing email prefilled from the template and a field for a private note. A view then shows both for confirmation. Confirm claims the row and saves the edited email on it. It asks Open Collective to approve or reject, with no message of its own. It saves the applicant's form answers on the application as `customData`, one readable text under `applicationForm`. It posts the note as a comment only host admins see, and replies in the thread. The Collective's admins can read `customData`, so it holds only what the applicant wrote, never the AI review or a reviewer's words. apply 6 sends no decision email and records no decision. apply 1a or 1b does both, as for a decision made on Open Collective, and uses the edited email instead of the template. Approve's email starts from `decision-approved-payout-problem` when the payout check found a country where OSE may not be able to pay, as apply 1a and 1b do for a dashboard decision. Ask the applicant opens a dialog with an editable subject and email, from `question-payout-problem` when the payout check found such a country and from `question` otherwise, whose placeholder must be replaced. It works at any stage and decides nothing. A view shows the email for confirmation, and Send checks `SLACK_DECIDERS` again, sends the email under `DRY_RUN` like every applicant email, records `last_question_at` and `last_question_by` on the row once it was sent, and replies in the thread with what was sent. |
 | `ops — alert Slack when any apply workflow fails` | `ops-alert-on-failure.json` | An unhandled error in any other workflow, through its `Error Workflow` setting | Posts the workflow that failed, the node that threw, and the error text to `SLACK_CHANNEL`, with links to the execution and the editor. It sits outside the pipeline, so it holds no application state. |
-| `ops — weekly digest of open applications in Slack` | `ops-weekly-digest.json` | `DIGEST_CRON`, Mondays, Wednesdays, and Fridays at 09:00 | Posts one message to `SLACK_CHANNEL` listing every application not yet approved, rejected, or resigned. The list is grouped by who has the next move: OSE, the applicant, or the pipeline itself. A submitted application whose admins still lack a legal name has its own group until the final call, with how many are missing and the last reminder. Each line says how long the application has waited and links to its thread. A line for an application that has waited on OSE longer than `DIGEST_STALE_DAYS` is marked. When nothing is open, it posts nothing. It reads the table and changes nothing. |
+| `ops — weekly digest of open applications in Slack` | `ops-weekly-digest.json` | `DIGEST_CRON`, Mondays, Wednesdays, and Fridays at 09:00 | Posts one message to `SLACK_CHANNEL` listing every application not yet approved, rejected, or resigned. The list is grouped by who has the next move: OSE, the applicant, or the pipeline itself. A submitted application whose admins still lack a legal name has its own group until the final call, with how many are missing and the last reminder. Each line says how long the application has waited and links to its thread. A line for an application that has waited on OSE longer than `DIGEST_STALE_DAYS` is marked, and so is one waiting on a possible sanctions match nobody marked or on a sanctions screen that keeps failing. When nothing is open, it posts nothing. It reads the table and changes nothing. |
 
 One application flows through the workflows in this order:
 
@@ -475,6 +478,23 @@ python3 automation/test/slack-decision.py
 
 It needs Docker. CI runs it after the admin nodes test.
 
+## Testing the sanctions screening
+
+[`test/sanctions-screening.py`](test/sanctions-screening.py) runs apply 3b's
+nodes and apply 6's sanctions nodes inside the n8n image production runs, with
+stand-ins for Open Collective, OpenSanctions, and the data table. It checks
+that only the legal name is sent, how each answer is read, a real OpenSanctions
+answer included, which applications are due, the Approve gate on the click and
+on Confirm, and the Not the same person dialog.
+
+Run it with the following command:
+
+```bash
+python3 automation/test/sanctions-screening.py
+```
+
+It needs Docker. CI runs it after the Slack decision path test.
+
 ## Testing the README fetch
 
 [`test/readme-fetch.py`](test/readme-fetch.py) runs the two README nodes of
@@ -688,7 +708,7 @@ is not a verdict, and only a payout problem reaches an applicant.
 
 Countries on the FATF or EU risk lists carry tags for reviewers. A tag never
 becomes a verdict or a message to an applicant on its own. Sanctions are not in
-this list. They are planned as a separate check.
+this list. "Sanctions screening" below covers the admins of each applicant.
 
 ### Sources
 
@@ -805,6 +825,80 @@ python3 automation/scripts/check-payout-countries.py
 python3 -B automation/test/check-payout-countries.py
 python3 -B automation/test/check-payout-sources.py
 ```
+
+## Sanctions screening
+
+OSE does not approve a Collective whose admin is on a sanctions list. apply 3b
+screens every admin against all sanctions lists that OpenSanctions collects,
+and apply 6 blocks the Slack Approve button until each admin is clear or
+each possible match has been looked at by a person. It is a check before an
+approval and does nothing else. Payees are covered by country, in "Payout countries".
+
+### What is screened
+
+- Every admin of the Collective as Open Collective lists them when the screen
+  runs, so an admin who joins later is screened too. A second admin or other
+  admins named only on the form are screened once they join on Open
+  Collective.
+- Each admin's legal name, read on the admin's own account, sent as a person or,
+  for an organisation, as a legal entity. Nothing else is sent: no slug, no
+  address, no other answer, and no country. The applicant picks the country on
+  the form, and OpenSanctions lowers the score of a listing in another country,
+  so a country could only hide a match.
+- The request goes to OpenSanctions' matching API for its `sanctions`
+  collection, by POST, so no name lands in a URL. A result that reaches the
+  score threshold in the request is a possible match. `check-workflows.py`
+  check 12 fails any change that sends more.
+
+### When it runs
+
+apply 3b runs every ten minutes. It takes an application waiting for a
+decision once apply 3 has found a legal name for every admin, since Approve
+waits for that anyway, and an escalated application without waiting. It reads
+the admins on Open Collective at most every `SANCTIONS_CHECK_MINUTES` and
+screens only when an admin or a legal name changed since the last screen. Each
+screen costs one OpenSanctions credit per admin. The `opensanctions-api`
+credential holds the key, as "The OpenSanctions credential" in
+[`infra/README.md`](infra/README.md) describes.
+
+Confirm in apply 6 screens the admins once more, as Open Collective lists them
+at that moment, before it asks Open Collective to approve. A match that only
+this screen found makes apply 3b screen again on its next run and post it in
+the thread, so it can be marked like any other.
+
+### What reviewers see
+
+apply 3b replies in the application's thread when the result changes:
+
+- Every admin is clear, so sanctions no longer block Approve.
+- A possible match names the admin by public name and links the listed entry
+  on OpenSanctions with its score. The legal name never reaches Slack. A
+  reviewer compares the two on Open Collective, where OSE's admins see the legal
+  name, and on the OpenSanctions page, which shows the entry's dates of birth,
+  nationality and sources. The reply carries a Not the same person button.
+- A screen that failed runs again on its own and keeps Approve blocked.
+- On an escalated application, the reply says when an admin has no legal name.
+  On any other application apply 3's legal name replies already say so.
+
+Not the same person opens a dialog listing the open matches and asks for a
+reason. Anyone in `SLACK_DECIDERS` may mark a match, the same people who may
+approve. The mark holds only for that admin, that listed entry, and that legal
+name, so an edited name or a new listing needs a new look. The thread shows who
+marked what and why.
+
+If it is the same person, do not approve. Talk to a lawyer before rejecting or
+telling the applicant anything. Nothing in the pipeline rejects, decides, or
+emails anyone because of a match.
+
+### What it does not cover
+
+- A host admin can still approve on the Open Collective dashboard. The gate
+  binds the Slack buttons only. A dashboard approval whose screen was not clear
+  gets an alarm in the decision reply, so a person checks it at once.
+- People the Collective pays are not screened by name. Their countries are
+  checked in "Payout countries".
+- The weekly digest flags an application waiting on a possible match or on a
+  screen that keeps failing.
 
 ## Email templates
 

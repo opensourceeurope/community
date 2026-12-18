@@ -231,8 +231,9 @@ The following rules are specific to OSE and add to that skill:
   this run won the row. An empty one means it is skipped, in silence for a sweep
   and with a thread reply in apply 6, where a person is waiting. Otherwise
   sweeps on one cron work rows twice. A claim older than `STALE_CLAIM_MINUTES`
-  is claimable again. Only apply 6 ever clears its claim, when Open Collective
-  failed it, and only the value it stamped. The claim columns are in
+  is claimable again. Only apply 6 ever clears a claim: its own, when Open
+  Collective failed it, and apply 3b's, when Confirm found a match the row does
+  not list. It clears only the value it stamped or read. The claim columns are in
   `automation/docs/data-tables.md`.
 - The column table in `automation/docs/data-tables.md` builds the data
   table. `automation/scripts/create-data-table.py` creates `ose_applications`
@@ -360,6 +361,27 @@ The following rules are specific to OSE and add to that skill:
   approval was an override. The invitation never waits for a legal name. Any
   form, email, or message asking for one asks firmly and says where it goes on
   Open Collective: Dashboard, Settings, Info, the Legal name field.
+- Approval waits for every admin to be screened against the sanctions lists,
+  with no override. apply 3b screens each admin's legal name, read on the
+  admin's own account, through OpenSanctions, and records `sanctions_check` on
+  the row. apply 6 refuses Approve unless every admin is clear or each possible
+  match is in `sanctions_clearances`, marked as not the same person by someone
+  in `SLACK_DECIDERS` with a reason, for the same admin, listed entry, and name
+  fingerprint. Confirm screens the live admins again before deciding. A missing
+  legal name, a failed or partial answer, or a new admin blocks, and so the
+  legal name final call no longer opens Approve on its own. A match never
+  rejects, decides, or emails anyone. Only the legal name goes to
+  OpenSanctions, by POST, never a slug, an address, a country, or another
+  answer. A country could only hide a match: the applicant picks it, and
+  OpenSanctions lowers the score of a listing in another country. No legal
+  name goes into a column, a Slack message, or the model's
+  input, and an OpenSanctions error is recorded by its status code alone,
+  because its body can echo the query. The fingerprint in
+  `sanctions_screened` is an unkeyed hash a guessed name can be tested
+  against, so treat it as personal data. No `sanctions_*` column reaches the
+  model. The gate binds the
+  Slack buttons only: a host admin can still approve on the Open Collective
+  dashboard, so never describe it as more than that.
 - Timers are derived from timestamps by the scheduled runs, never from Wait
   nodes.
 - Config comes from the env vars in `automation/.env.example`. Credentials
@@ -411,6 +433,8 @@ The following rules are specific to OSE and add to that skill:
   - Model requests that skip redaction or read an address column
   - Email copy that differs from `automation/emails`
   - An export with no entry in the id map of `export-workflows.py`
+  - A sanctions screen that sends more than a legal name, or a
+    model request that reads a `sanctions_` column
 
   `check-workflows.py` reads only the exports, so refresh them and run the
   script locally before you push.
@@ -477,7 +501,8 @@ the `new-instance` skill in `.claude/skills/` describes.
 - Run the infra tests before you push a change to a script.
   `automation/test/deploy-infra.sh`, `alert-slack.sh`, `backup-upload.sh`,
   `check-workflows-env.sh`, `check-workflows-email.sh`, `check-workflows-ids.sh`,
-  `check-n8n-version.py`, `check-env-drift.py`, `check-inactive-workflows.py`,
+  `check-workflows-sanctions.sh`, `check-n8n-version.py`, `check-env-drift.py`,
+  `check-inactive-workflows.py`,
   `check-workflow-recovery.py`, and `sync-workflows.py` stub every external
   command. `automation/test/bootstrap-smoke.sh` and `caddy-routes.sh` need
   Docker. CI runs all of them and `tofu validate`. Each test fails loudly when a

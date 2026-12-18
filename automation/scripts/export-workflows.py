@@ -25,7 +25,7 @@ MAP = {
 # An export the deploy has not created yet has no id. It waits here, and moves
 # into MAP in the pull request after the deploy creates it. check-workflows.py
 # check 11 fails an export that is in neither.
-NOT_YET_DEPLOYED = set()
+NOT_YET_DEPLOYED = {"sanctions-screening.json"}
 OUTDIR = "automation/n8n"
 
 

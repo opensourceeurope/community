@@ -44,6 +44,9 @@ jobs:
       - name: check 11 fails an export the id map does not name
         run: automation/test/check-workflows-ids.sh
 
+      - name: check 12 fails a sanctions screen that sends more than a legal name
+        run: automation/test/check-workflows-sanctions.sh
+
       - name: check-n8n-version.py alerts only on an advisory a release fixes
         run: python3 -B automation/test/check-n8n-version.py
 

@@ -1,0 +1,648 @@
+{
+  "name": "apply 3b — sanctions screening: each admin's legal name against the sanctions lists, before Slack Approve opens",
+  "nodes": [
+    {
+      "id": "8d72221e-6f53-5977-92ff-dc2d45afe122",
+      "name": "Sanctions screening schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/10 * * * *"
+            }
+          ]
+        }
+      },
+      "notes": "Every 10 minutes. A run with nothing due only reads the data table. Open Collective is asked only after a row is claimed, at most once per SANCTIONS_CHECK_MINUTES for each row, and OpenSanctions only when an admin or a legal name changed."
+    },
+    {
+      "id": "1920454f-2a8c-5e04-bccd-6ea97c3259e5",
+      "name": "Get rows waiting for a decision",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ose_applications"
+        },
+        "matchType": "anyCondition",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "stage",
+              "keyValue": "awaiting_decision"
+            },
+            {
+              "keyName": "stage",
+              "keyValue": "escalated"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "notes": "Both stages that show the Approve button. An escalated application has no override for sanctions, so it is screened too."
+    },
+    {
+      "id": "413f2db0-5415-5b44-ab3e-b76767746fc4",
+      "name": "Screening due?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "8848fb37-c62c-53db-b3ca-dcf906d01d5a",
+              "leftValue": "={{ !$json.decision && ($json.stage === 'escalated' || $json.legal_name_check === 'complete') && (!$json.sanctions_checked_at || DateTime.fromJSDate(new Date($json.sanctions_checked_at)) < $now.minus({ minutes: Number($env.SANCTIONS_CHECK_MINUTES || 60) })) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "notes": "A row not read in the last SANCTIONS_CHECK_MINUTES. sanctions_checked_at is also the claim, so a run that stops partway costs one interval, never the application."
+    },
+    {
+      "id": "88f411be-9845-5557-a17d-f00a3bc8a81c",
+      "name": "Claim the row for screening",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ose_applications"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "slug",
+              "condition": "eq",
+              "keyValue": "={{ $json.slug }}"
+            },
+            {
+              "keyName": "sanctions_checked_at",
+              "condition": "eq",
+              "keyValue": "={{ $json.sanctions_checked_at || null }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sanctions_checked_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "notes": "Compare and swap on the value just read, null included. A run that loses the race gets nothing back and skips the row in silence."
+    },
+    {
+      "id": "6d299527-df11-539b-a6c0-9a60984ed6a9",
+      "name": "Fetch the admins",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.opencollective.com/graphql/v2",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "ose-automation/1.0 (n8n; apply 3b)"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: 'query($s:String){ account(slug:$s){ slug ... on AccountWithHost{ isApproved host{ slug } } members(role:ADMIN,limit:100){ totalCount nodes{ account{ slug name type } } } } }', variables: { s: $json.slug } }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "kRobLK9PAZHBzHZb",
+          "name": "oc-host-admin"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c52faa05-edcb-53c3-93b3-8e2d4a69dbce",
+      "name": "Ask for each admin's legal name",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.opencollective.com/graphql/v2",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "ose-automation/1.0 (n8n; apply 3b)"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => { const row = $('Claim the row for screening').all()[$itemIndex].json; const members = (((($json.data || {}).account || {}).members || {}).nodes || []).map((m) => m && m.account).filter(Boolean); const slugs = members.map((a) => a.slug).filter((s) => typeof s === 'string' && s !== ''); const variables = { h: row.host_slug }; const declared = ['$h:String']; const fields = ['host: account(slug:$h){ legalName }']; slugs.forEach((s, i) => { variables['a' + i] = s; declared.push('$a' + i + ':String'); fields.push('a' + i + ': account(slug:$a' + i + ', throwIfMissing:false){ slug legalName type }'); }); return JSON.stringify({ query: 'query(' + declared.join(',') + '){ ' + fields.join(' ') + ' }', variables: variables }); })() }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "kRobLK9PAZHBzHZb",
+          "name": "oc-host-admin"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "28cc5597-674d-517e-8d70-863c47ff4794",
+      "name": "Build the screening request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Pairs each claimed row with what Open Collective said about its admins and builds the\n// OpenSanctions request for it. OSE approves an application from Slack only once every\n// admin is screened against the sanctions lists, with no match or with each possible\n// match marked as not the same person, and apply 6 reads sanctions_check off the row to\n// hold Approve back until then.\n//\n// The admins are read from Open Collective now, not from oc_admins, because they change\n// after the application arrives. Each legal name is asked for on the admin's own account,\n// never through the members list, which answers null whether the name is set or not.\n//\n// A screen costs one OpenSanctions credit per admin, so it runs only when the row was never\n// screened, or when an admin or a legal name changed since the last screen that could\n// tell. The fingerprints in sanctions_screened say what that screen depended on,\n// without holding a name. Otherwise this run only confirms nothing changed.\n//\n// Every row keeps its item, so the request node and the reader after it stay in step.\n// state says what follows:\n//   screen      -> request holds one query per admin, the legal name only\n//   unchanged   -> nothing changed since the last screen, nothing is sent\n//   missing_name, failed -> nobody is screened, and reason says why\n//   skip        -> the application is no longer pending, or its Collective is gone, so the\n//                  decision sweep closes it and nothing is recorded here\n// The request carries legal names, because they are what is screened. Nothing after the\n// reader passes them on: the row, the thread, and the model never see one.\n// --- sanctions screening helpers: spelled the same in apply 3b and apply 6 ---\n// SHA-256 in plain JavaScript, because a Code node has no crypto. The round constants\n// are the fractional parts of the cube roots of the first 64 primes, and the start\n// values those of the square roots of the first 8, as the standard defines them.\nconst sha256Hex = (text) => {\n  const primes = [];\n  for (let n = 2; primes.length < 64; n += 1) if (primes.every((p) => n % p !== 0)) primes.push(n);\n  const frac = (x) => Math.floor((x - Math.floor(x)) * 0x100000000) >>> 0;\n  const K = primes.map((p) => frac(Math.cbrt(p)));\n  const H = primes.slice(0, 8).map((p) => frac(Math.sqrt(p)));\n  const data = new TextEncoder().encode(String(text));\n  const padded = new Uint8Array(((data.length + 9 + 63) >> 6) << 6);\n  padded.set(data);\n  padded[data.length] = 0x80;\n  const view = new DataView(padded.buffer);\n  view.setUint32(padded.length - 8, Math.floor(data.length / 0x20000000));\n  view.setUint32(padded.length - 4, (data.length * 8) >>> 0);\n  const rotr = (x, n) => (x >>> n) | (x << (32 - n));\n  const w = new Uint32Array(64);\n  for (let offset = 0; offset < padded.length; offset += 64) {\n    for (let i = 0; i < 16; i += 1) w[i] = view.getUint32(offset + i * 4);\n    for (let i = 16; i < 64; i += 1) {\n      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);\n      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);\n      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;\n    }\n    let a = H[0]; let b = H[1]; let c = H[2]; let d = H[3];\n    let e = H[4]; let f = H[5]; let g = H[6]; let h = H[7];\n    for (let i = 0; i < 64; i += 1) {\n      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;\n      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;\n      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;\n    }\n    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;\n    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;\n  }\n  return H.map((x) => x.toString(16).padStart(8, '0')).join('');\n};\n// A legal name as it is compared: Unicode NFKC, lower case, runs of spaces as one.\nconst normaliseName = (name) => String(name || '').normalize('NFKC').toLowerCase().replace(/\\s+/g, ' ').trim();\n// What a screen of one admin depended on, without the name itself.\nconst screeningFingerprint = (legalName) => sha256Hex(normaliseName(legalName));\n// One OpenSanctions query per admin: the legal name alone. A person is a Person, anything\n// else a LegalEntity. No country is sent: the applicant chooses it on the form, and\n// OpenSanctions lowers the score of a listing in another country, so a country could hide\n// a match and never reveal one.\nconst screeningQuery = (admin) => ({\n  schema: admin.type === 'INDIVIDUAL' ? 'Person' : 'LegalEntity',\n  properties: { name: [String(admin.legalName).trim()] },\n});\n// Reads OpenSanctions' answer to the queries named in queryAdmins, query key to admin\n// slug. Every admin needs its own answer with status 200, or the whole screen failed:\n// a missing answer never reads as clear. A result counts as a possible match when\n// OpenSanctions says match, which means its score reached the threshold in the request.\nconst readScreening = (answer, queryAdmins) => {\n  const failed = (reason, refused) => ({ check: 'failed', reason, refused: !!refused, matches: [] });\n  if (!answer || typeof answer !== 'object') return failed('OpenSanctions gave no answer');\n  if (answer.error) {\n    const error = answer.error || {};\n    // Only the status code is kept: an error body can echo the query, legal name included.\n    const message = String(error.message || error.description || error || '');\n    const code = (`${error.httpCode || error.status || ''} ${message}`.match(/\\b([1-5]\\d\\d)\\b/) || [])[1];\n    return failed(code ? `OpenSanctions refused the request (HTTP ${code})` : 'OpenSanctions could not be reached',\n      ['401', '402', '403', '429'].includes(code));\n  }\n  const responses = answer.responses;\n  if (!responses || typeof responses !== 'object') return failed('OpenSanctions answered without results');\n  const matches = [];\n  const keys = Object.keys(queryAdmins);\n  for (let i = 0; i < keys.length; i += 1) {\n    const one = responses[keys[i]];\n    if (!one || Number(one.status === undefined ? 200 : one.status) !== 200 || !Array.isArray(one.results)) {\n      return failed('OpenSanctions gave no result for one of the admins');\n    }\n    one.results.filter((result) => result && result.match === true).forEach((result) => matches.push({\n      admin: queryAdmins[keys[i]],\n      entity_id: String(result.id || ''),\n      caption: String(result.caption || ''),\n      datasets: Array.isArray(result.datasets) ? result.datasets.map(String) : [],\n      score: Math.round(Number(result.score || 0) * 100) / 100,\n    }));\n  }\n  return { check: matches.length ? 'possible_match' : 'clear', reason: '', refused: false, matches };\n};\nconst parseJson = (text, fallback) => {\n  try {\n    const value = JSON.parse(text);\n    return value === null || value === undefined ? fallback : value;\n  } catch (error) {\n    return fallback;\n  }\n};\n// The possible matches no clearance covers. A clearance covers a match only for the same\n// admin, the same listed entry, and the same fingerprint, so an edited legal name needs\n// a new one.\nconst unclearedMatches = (matches, clearances, fingerprints) => (Array.isArray(matches) ? matches : [])\n  .filter((match) => !(Array.isArray(clearances) ? clearances : []).some((clearance) => clearance\n    && clearance.admin === match.admin && clearance.entity_id === match.entity_id\n    && !!clearance.fingerprint && clearance.fingerprint === fingerprints[match.admin]));\n// --- end of the sanctions screening helpers ---\nconst rows = $('Claim the row for screening').all();\nconst fetched = $('Fetch the admins').all();\n// When an HTTP node fails as a whole, n8n passes its input through unchanged, which is a\n// row with a slug and no data.\nconst didNotRun = (json) => !json || (typeof json.slug === 'string' && !('data' in json));\nconst out = [];\n$input.all().forEach((item, i) => {\n  const row = (rows[i] || {}).json || {};\n  const keep = {\n    slug: row.slug,\n    stage: row.stage || '',\n    slack_channel_id: row.slack_channel_id || '',\n    slack_thread_ts: row.slack_thread_ts || '',\n    sanctions_check: row.sanctions_check || '',\n    sanctions_check_reason: row.sanctions_check_reason || '',\n    sanctions_matches: row.sanctions_matches || '',\n    sanctions_screened: row.sanctions_screened || '',\n    sanctions_screened_at: row.sanctions_screened_at || null,\n    sanctions_clearances: row.sanctions_clearances || '',\n    sanctions_checked_at: row.sanctions_checked_at || null,\n  };\n  const result = (fields) => out.push({ json: Object.assign({}, keep, { admins: [], fingerprints: {}, request: { queries: {} }, queryAdmins: {} }, fields) });\n  if (!row.slug) return result({ state: 'skip' });\n  const first = (fetched[i] || {}).json;\n  const res = didNotRun(first) ? { error: { message: 'the request did not run' } } : first;\n  // A legal name request that failed as a whole passes the first answer through.\n  const names = didNotRun(item.json) || 'account' in ((item.json || {}).data || {})\n    ? { error: { message: 'the legal name request did not run' } } : item.json;\n  const errors = Array.isArray(res.errors) ? res.errors : [];\n  if (errors.length && errors.every((e) => e && e.message === `No collective found with slug ${row.slug}`)) {\n    return result({ state: 'skip' });\n  }\n  const account = (res.data || {}).account;\n  if (res.error || errors.length || !account) {\n    return result({ state: 'failed', reason: res.error\n      ? `Open Collective: ${String(res.error.message || res.error)}`\n      : (errors.length ? `Open Collective: ${String(errors[0].message || 'unknown error')}` : 'Open Collective returned no account') });\n  }\n  if (!account.host || account.host.slug !== row.host_slug || account.isApproved === true) return result({ state: 'skip' });\n  const nameErrors = Array.isArray(names.errors) ? names.errors : [];\n  const nameData = names.data || {};\n  if (names.error || nameErrors.length) {\n    return result({ state: 'failed', reason: `Open Collective: ${String(names.error ? (names.error.message || names.error) : (nameErrors[0].message || 'unknown error'))}` });\n  }\n  if (!nameData.host || !String(nameData.host.legalName || '').trim()) {\n    return result({ state: 'failed', reason: 'the Open Collective token cannot read legal names, so it lacks the account scope' });\n  }\n  const members = account.members || {};\n  const listed = (members.nodes || []).map((m) => m && m.account).filter((a) => a && typeof a.slug === 'string');\n  if (!listed.length) return result({ state: 'failed', reason: 'Open Collective listed no admins' });\n  if (Number(members.totalCount) > listed.length) {\n    return result({ state: 'failed', reason: 'the Collective has more admins than one request reads' });\n  }\n  const found = {};\n  Object.keys(nameData).forEach((key) => {\n    const one = nameData[key];\n    if (/^a\\d+$/.test(key) && one && typeof one.slug === 'string') found[one.slug] = one;\n  });\n  if (listed.some((a) => !(a.slug in found))) {\n    return result({ state: 'failed', reason: 'Open Collective did not answer for every admin' });\n  }\n  const admins = listed.map((a) => ({\n    slug: a.slug,\n    name: String(a.name || a.slug),\n    type: String(a.type || found[a.slug].type || ''),\n    legalName: String(found[a.slug].legalName || '').trim(),\n  }));\n  const shown = admins.map((a) => ({ slug: a.slug, name: a.name }));\n  const unnamed = admins.filter((a) => !a.legalName);\n  if (unnamed.length) {\n    return result({ state: 'missing_name', admins: shown, missing: unnamed.map((a) => a.name),\n      reason: unnamed.length === 1 ? '1 admin has no legal name' : `${unnamed.length} admins have no legal name` });\n  }\n  const fingerprints = {};\n  admins.forEach((a) => { fingerprints[a.slug] = screeningFingerprint(a.legalName); });\n  const before = parseJson(row.sanctions_screened, {});\n  const same = ['clear', 'possible_match'].includes(row.sanctions_check)\n    && Object.keys(before).length === admins.length\n    && admins.every((a) => before[a.slug] === fingerprints[a.slug]);\n  if (same) return result({ state: 'unchanged', admins: shown, fingerprints });\n  const queries = {};\n  const queryAdmins = {};\n  admins.forEach((a, n) => {\n    queries[`q${n}`] = screeningQuery(a);\n    queryAdmins[`q${n}`] = a.slug;\n  });\n  return result({ state: 'screen', admins: shown, fingerprints, request: { queries }, queryAdmins });\n});\nreturn out;\n"
+      }
+    },
+    {
+      "id": "3d4b534e-1a37-550b-bfe8-03a71ccc1762",
+      "name": "Screen on OpenSanctions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.opensanctions.org/match/sanctions?algorithm=best&threshold=0.7&limit=5",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "ose-automation/1.0 (n8n; apply 3b)"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ queries: $json.state === 'screen' ? $json.request.queries : {} }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "3zXSltbWzjtLUDsS",
+          "name": "opensanctions-api"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "POST, so no name lands in a URL log. The body is the queries alone: a legal name per admin. A row with nothing to screen sends no query, which OpenSanctions refuses with a 400 and charges nothing for, and which the reader never reads, so every row keeps its item and the reader stays in step with the builder."
+    },
+    {
+      "id": "0f220541-6294-5575-acd1-89f486636f3e",
+      "name": "Read the screening answer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Reads OpenSanctions' answer for each row and decides what the row records and whether\n// the thread hears about it. Legal names stop here: what leaves this node is the check,\n// the possible matches (the admin's slug and the listed entry), and the fingerprints.\n//\n//   clear          -> every admin was screened and nothing matched\n//   possible_match -> at least one admin matched a listed person or entity. A person in\n//                     SLACK_DECIDERS compares them and marks each as not the same person,\n//                     or rejects. Nothing here decides, rejects, or emails anyone.\n//   missing_name   -> an admin has no legal name on Open Collective, so nobody is screened.\n//                     Recorded in silence on a row waiting for a decision, where apply 3's\n//                     legal name replies already say so. apply 3 never checks an escalated\n//                     row, so there the thread hears it from here.\n//   failed         -> the screen could not tell. Approve stays blocked.\n//\n// A failure before anything was screened, such as Open Collective not answering, keeps\n// the row's earlier answer when it had one, because nothing is known to have changed, and\n// apply 6 screens again on Confirm anyway. A failure of a screen that was due because\n// something changed records failed, because the earlier answer no longer covers the\n// admins. The thread hears about each change once: a new check, or a different set of\n// possible matches. refused marks an answer OpenSanctions gave because of the key or the\n// credits, which blocks every application, so the run fails loudly after recording.\n// --- sanctions screening helpers: spelled the same in apply 3b and apply 6 ---\n// SHA-256 in plain JavaScript, because a Code node has no crypto. The round constants\n// are the fractional parts of the cube roots of the first 64 primes, and the start\n// values those of the square roots of the first 8, as the standard defines them.\nconst sha256Hex = (text) => {\n  const primes = [];\n  for (let n = 2; primes.length < 64; n += 1) if (primes.every((p) => n % p !== 0)) primes.push(n);\n  const frac = (x) => Math.floor((x - Math.floor(x)) * 0x100000000) >>> 0;\n  const K = primes.map((p) => frac(Math.cbrt(p)));\n  const H = primes.slice(0, 8).map((p) => frac(Math.sqrt(p)));\n  const data = new TextEncoder().encode(String(text));\n  const padded = new Uint8Array(((data.length + 9 + 63) >> 6) << 6);\n  padded.set(data);\n  padded[data.length] = 0x80;\n  const view = new DataView(padded.buffer);\n  view.setUint32(padded.length - 8, Math.floor(data.length / 0x20000000));\n  view.setUint32(padded.length - 4, (data.length * 8) >>> 0);\n  const rotr = (x, n) => (x >>> n) | (x << (32 - n));\n  const w = new Uint32Array(64);\n  for (let offset = 0; offset < padded.length; offset += 64) {\n    for (let i = 0; i < 16; i += 1) w[i] = view.getUint32(offset + i * 4);\n    for (let i = 16; i < 64; i += 1) {\n      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);\n      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);\n      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;\n    }\n    let a = H[0]; let b = H[1]; let c = H[2]; let d = H[3];\n    let e = H[4]; let f = H[5]; let g = H[6]; let h = H[7];\n    for (let i = 0; i < 64; i += 1) {\n      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;\n      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;\n      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;\n    }\n    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;\n    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;\n  }\n  return H.map((x) => x.toString(16).padStart(8, '0')).join('');\n};\n// A legal name as it is compared: Unicode NFKC, lower case, runs of spaces as one.\nconst normaliseName = (name) => String(name || '').normalize('NFKC').toLowerCase().replace(/\\s+/g, ' ').trim();\n// What a screen of one admin depended on, without the name itself.\nconst screeningFingerprint = (legalName) => sha256Hex(normaliseName(legalName));\n// One OpenSanctions query per admin: the legal name alone. A person is a Person, anything\n// else a LegalEntity. No country is sent: the applicant chooses it on the form, and\n// OpenSanctions lowers the score of a listing in another country, so a country could hide\n// a match and never reveal one.\nconst screeningQuery = (admin) => ({\n  schema: admin.type === 'INDIVIDUAL' ? 'Person' : 'LegalEntity',\n  properties: { name: [String(admin.legalName).trim()] },\n});\n// Reads OpenSanctions' answer to the queries named in queryAdmins, query key to admin\n// slug. Every admin needs its own answer with status 200, or the whole screen failed:\n// a missing answer never reads as clear. A result counts as a possible match when\n// OpenSanctions says match, which means its score reached the threshold in the request.\nconst readScreening = (answer, queryAdmins) => {\n  const failed = (reason, refused) => ({ check: 'failed', reason, refused: !!refused, matches: [] });\n  if (!answer || typeof answer !== 'object') return failed('OpenSanctions gave no answer');\n  if (answer.error) {\n    const error = answer.error || {};\n    // Only the status code is kept: an error body can echo the query, legal name included.\n    const message = String(error.message || error.description || error || '');\n    const code = (`${error.httpCode || error.status || ''} ${message}`.match(/\\b([1-5]\\d\\d)\\b/) || [])[1];\n    return failed(code ? `OpenSanctions refused the request (HTTP ${code})` : 'OpenSanctions could not be reached',\n      ['401', '402', '403', '429'].includes(code));\n  }\n  const responses = answer.responses;\n  if (!responses || typeof responses !== 'object') return failed('OpenSanctions answered without results');\n  const matches = [];\n  const keys = Object.keys(queryAdmins);\n  for (let i = 0; i < keys.length; i += 1) {\n    const one = responses[keys[i]];\n    if (!one || Number(one.status === undefined ? 200 : one.status) !== 200 || !Array.isArray(one.results)) {\n      return failed('OpenSanctions gave no result for one of the admins');\n    }\n    one.results.filter((result) => result && result.match === true).forEach((result) => matches.push({\n      admin: queryAdmins[keys[i]],\n      entity_id: String(result.id || ''),\n      caption: String(result.caption || ''),\n      datasets: Array.isArray(result.datasets) ? result.datasets.map(String) : [],\n      score: Math.round(Number(result.score || 0) * 100) / 100,\n    }));\n  }\n  return { check: matches.length ? 'possible_match' : 'clear', reason: '', refused: false, matches };\n};\nconst parseJson = (text, fallback) => {\n  try {\n    const value = JSON.parse(text);\n    return value === null || value === undefined ? fallback : value;\n  } catch (error) {\n    return fallback;\n  }\n};\n// The possible matches no clearance covers. A clearance covers a match only for the same\n// admin, the same listed entry, and the same fingerprint, so an edited legal name needs\n// a new one.\nconst unclearedMatches = (matches, clearances, fingerprints) => (Array.isArray(matches) ? matches : [])\n  .filter((match) => !(Array.isArray(clearances) ? clearances : []).some((clearance) => clearance\n    && clearance.admin === match.admin && clearance.entity_id === match.entity_id\n    && !!clearance.fingerprint && clearance.fingerprint === fingerprints[match.admin]));\n// --- end of the sanctions screening helpers ---\nconst built = $('Build the screening request').all();\nconst now = new Date().toISOString();\nconst matchKey = (matches) => (Array.isArray(matches) ? matches : [])\n  .map((m) => `${m.admin}|${m.entity_id}`).sort().join(',');\nconst out = [];\n$input.all().forEach((item, i) => {\n  const src = (built[i] || {}).json || {};\n  if (!src.slug || src.state === 'skip' || src.state === 'unchanged') return;\n  const earlier = { check: src.sanctions_check, matches: parseJson(src.sanctions_matches, []) };\n  let check = src.state;\n  let reason = src.reason || '';\n  let matches = [];\n  let screened = src.sanctions_screened || '';\n  let screenedAt = src.sanctions_screened_at || null;\n  let refused = false;\n  if (src.state === 'screen') {\n    const read = readScreening(item.json, src.queryAdmins || {});\n    check = read.check;\n    reason = read.reason;\n    refused = read.refused;\n    matches = read.matches;\n    if (check !== 'failed') {\n      screened = JSON.stringify(src.fingerprints || {});\n      screenedAt = now;\n    }\n  } else if (src.state === 'failed' && ['clear', 'possible_match'].includes(earlier.check)) {\n    // Nothing was screened and nothing is known to have changed: keep the earlier answer.\n    return;\n  } else if (src.state === 'missing_name') {\n    matches = [];\n  }\n  const changed = check !== earlier.check || matchKey(matches) !== matchKey(earlier.matches)\n    || (check === 'failed' && reason !== src.sanctions_check_reason);\n  out.push({ json: {\n    slug: src.slug,\n    // The claim this run stamped: the record writes only while the row still carries it.\n    claimed_at: src.sanctions_checked_at || null,\n    channel: src.slack_channel_id,\n    thread_ts: src.slack_thread_ts,\n    action: changed && (check !== 'missing_name' || src.stage === 'escalated') ? check : 'none',\n    sanctions_check: check,\n    sanctions_check_reason: check === 'failed' || check === 'missing_name' ? reason : '',\n    sanctions_matches: JSON.stringify(matches),\n    sanctions_screened: screened,\n    sanctions_screened_at: screenedAt,\n    admins: src.admins || [],\n    missing: src.missing || [],\n    fingerprints: src.fingerprints || {},\n    clearances: parseJson(src.sanctions_clearances, []),\n    refused,\n  } });\n});\nreturn out;\n"
+      }
+    },
+    {
+      "id": "518d6194-1260-5e75-851b-c22b07efc339",
+      "name": "Thread reply for the screen?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2016,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "0994b96a-ff93-5563-9b9d-427b57366dc0",
+              "leftValue": "={{ $json.action !== 'none' && !!$json.thread_ts && !!$json.channel }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2d6df3a1-3e23-57ad-abb6-db0491688620",
+      "name": "Render sanctions thread reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        -96
+      ],
+      "parameters": {
+        "jsCode": "// One thread reply for each change the sanctions screen found, so reviewers see why\n// Approve is open or blocked. Only rows with a change and a thread reach this node. Each\n// item carries its row on, so the guard after the Slack post records exactly the rows\n// whose reply landed, and a reply that failed is posted again on the next run.\n//\n// The reply never holds an admin's legal name. It names each admin by public display name\n// and slug, and each listed entry by the name and link OpenSanctions publishes. A reviewer\n// compares the two on Open Collective, where host admins see the legal name, and on the\n// OpenSanctions page, which shows the listed entry's dates and nationality.\n//\n// A possible match carries the Not the same person button, which apply 6 answers. Like the\n// decision buttons, it carries the slug alone, and the dialog lists the matches from the\n// row. Display names, captions, list names, and reasons come from Open Collective and\n// OpenSanctions, so they are escaped for Slack: & first, then < and >, so Slack reads\n// them as text and not as a control sequence. The fixed wording keeps its *bold* and emoji.\n// --- sanctions screening helpers: spelled the same in apply 3b and apply 6 ---\n// SHA-256 in plain JavaScript, because a Code node has no crypto. The round constants\n// are the fractional parts of the cube roots of the first 64 primes, and the start\n// values those of the square roots of the first 8, as the standard defines them.\nconst sha256Hex = (text) => {\n  const primes = [];\n  for (let n = 2; primes.length < 64; n += 1) if (primes.every((p) => n % p !== 0)) primes.push(n);\n  const frac = (x) => Math.floor((x - Math.floor(x)) * 0x100000000) >>> 0;\n  const K = primes.map((p) => frac(Math.cbrt(p)));\n  const H = primes.slice(0, 8).map((p) => frac(Math.sqrt(p)));\n  const data = new TextEncoder().encode(String(text));\n  const padded = new Uint8Array(((data.length + 9 + 63) >> 6) << 6);\n  padded.set(data);\n  padded[data.length] = 0x80;\n  const view = new DataView(padded.buffer);\n  view.setUint32(padded.length - 8, Math.floor(data.length / 0x20000000));\n  view.setUint32(padded.length - 4, (data.length * 8) >>> 0);\n  const rotr = (x, n) => (x >>> n) | (x << (32 - n));\n  const w = new Uint32Array(64);\n  for (let offset = 0; offset < padded.length; offset += 64) {\n    for (let i = 0; i < 16; i += 1) w[i] = view.getUint32(offset + i * 4);\n    for (let i = 16; i < 64; i += 1) {\n      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);\n      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);\n      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;\n    }\n    let a = H[0]; let b = H[1]; let c = H[2]; let d = H[3];\n    let e = H[4]; let f = H[5]; let g = H[6]; let h = H[7];\n    for (let i = 0; i < 64; i += 1) {\n      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;\n      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;\n      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;\n    }\n    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;\n    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;\n  }\n  return H.map((x) => x.toString(16).padStart(8, '0')).join('');\n};\n// A legal name as it is compared: Unicode NFKC, lower case, runs of spaces as one.\nconst normaliseName = (name) => String(name || '').normalize('NFKC').toLowerCase().replace(/\\s+/g, ' ').trim();\n// What a screen of one admin depended on, without the name itself.\nconst screeningFingerprint = (legalName) => sha256Hex(normaliseName(legalName));\n// One OpenSanctions query per admin: the legal name alone. A person is a Person, anything\n// else a LegalEntity. No country is sent: the applicant chooses it on the form, and\n// OpenSanctions lowers the score of a listing in another country, so a country could hide\n// a match and never reveal one.\nconst screeningQuery = (admin) => ({\n  schema: admin.type === 'INDIVIDUAL' ? 'Person' : 'LegalEntity',\n  properties: { name: [String(admin.legalName).trim()] },\n});\n// Reads OpenSanctions' answer to the queries named in queryAdmins, query key to admin\n// slug. Every admin needs its own answer with status 200, or the whole screen failed:\n// a missing answer never reads as clear. A result counts as a possible match when\n// OpenSanctions says match, which means its score reached the threshold in the request.\nconst readScreening = (answer, queryAdmins) => {\n  const failed = (reason, refused) => ({ check: 'failed', reason, refused: !!refused, matches: [] });\n  if (!answer || typeof answer !== 'object') return failed('OpenSanctions gave no answer');\n  if (answer.error) {\n    const error = answer.error || {};\n    // Only the status code is kept: an error body can echo the query, legal name included.\n    const message = String(error.message || error.description || error || '');\n    const code = (`${error.httpCode || error.status || ''} ${message}`.match(/\\b([1-5]\\d\\d)\\b/) || [])[1];\n    return failed(code ? `OpenSanctions refused the request (HTTP ${code})` : 'OpenSanctions could not be reached',\n      ['401', '402', '403', '429'].includes(code));\n  }\n  const responses = answer.responses;\n  if (!responses || typeof responses !== 'object') return failed('OpenSanctions answered without results');\n  const matches = [];\n  const keys = Object.keys(queryAdmins);\n  for (let i = 0; i < keys.length; i += 1) {\n    const one = responses[keys[i]];\n    if (!one || Number(one.status === undefined ? 200 : one.status) !== 200 || !Array.isArray(one.results)) {\n      return failed('OpenSanctions gave no result for one of the admins');\n    }\n    one.results.filter((result) => result && result.match === true).forEach((result) => matches.push({\n      admin: queryAdmins[keys[i]],\n      entity_id: String(result.id || ''),\n      caption: String(result.caption || ''),\n      datasets: Array.isArray(result.datasets) ? result.datasets.map(String) : [],\n      score: Math.round(Number(result.score || 0) * 100) / 100,\n    }));\n  }\n  return { check: matches.length ? 'possible_match' : 'clear', reason: '', refused: false, matches };\n};\nconst parseJson = (text, fallback) => {\n  try {\n    const value = JSON.parse(text);\n    return value === null || value === undefined ? fallback : value;\n  } catch (error) {\n    return fallback;\n  }\n};\n// The possible matches no clearance covers. A clearance covers a match only for the same\n// admin, the same listed entry, and the same fingerprint, so an edited legal name needs\n// a new one.\nconst unclearedMatches = (matches, clearances, fingerprints) => (Array.isArray(matches) ? matches : [])\n  .filter((match) => !(Array.isArray(clearances) ? clearances : []).some((clearance) => clearance\n    && clearance.admin === match.admin && clearance.entity_id === match.entity_id\n    && !!clearance.fingerprint && clearance.fingerprint === fingerprints[match.admin]));\n// --- end of the sanctions screening helpers ---\nconst escapeSlack = (value) => String(value)\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\nconst listNames = (names) => {\n  const bold = names.map((n) => `*${escapeSlack(n)}*`);\n  return bold.length < 2 ? bold.join('') : `${bold.slice(0, -1).join(', ')} and ${bold[bold.length - 1]}`;\n};\nconst out = [];\n$input.all().forEach((item) => {\n  const row = item.json;\n  const nameOf = {};\n  (row.admins || []).forEach((a) => { nameOf[a.slug] = a.name; });\n  let text = '';\n  let buttons = false;\n  switch (row.action) {\n    case 'clear':\n      text = ':white_check_mark: Every admin was screened against the sanctions lists, with no match.';\n      break;\n    case 'possible_match': {\n      const matches = parseJson(row.sanctions_matches, []);\n      const open = unclearedMatches(matches, row.clearances, row.fingerprints || {});\n      const lines = matches.map((m) => {\n        const link = `https://www.opensanctions.org/entities/${encodeURIComponent(m.entity_id)}/`;\n        // No source list here: OpenSanctions names every source that mentions the entity,\n        // sanctions lists and others alike, often dozens. Its page, linked, shows them.\n        const done = open.includes(m) ? '' : ' Already marked as not the same person.';\n        return `• *${escapeSlack(nameOf[m.admin] || m.admin)}* (@${escapeSlack(m.admin)}) matches <${link}|${escapeSlack(m.caption || m.entity_id)}>, score ${Number(m.score).toFixed(2)}.${done}`;\n      });\n      text = `:rotating_light: *Possible sanctions match.* Open each admin on Open Collective to see their legal name, and compare it with the listed entry on OpenSanctions.\\n${lines.join('\\n')}\\n`\n        + (open.length\n          ? 'Approve stays blocked until someone in SLACK_DECIDERS marks each match as not the same person, with a reason. If it is the same person, do not approve, and talk to a lawyer before you reject.'\n          : 'Each one is marked as not the same person, so Approve is open.');\n      buttons = open.length > 0;\n      break;\n    }\n    case 'missing_name':\n      // Only on an escalated application: apply 3 says it on every other one.\n      text = `:hourglass_flowing_sand: Sanctions screening waits for a legal name on Open Collective from ${listNames(row.missing || [])}. Approve stays blocked until every admin is screened.`;\n      break;\n    case 'failed':\n      text = `:grey_question: Sanctions screening failed (${escapeSlack(row.sanctions_check_reason || 'unknown error')}). The screen runs again on its own, and Approve stays blocked until it succeeds.`;\n      break;\n    default:\n      return;\n  }\n  const blocks = [{ type: 'section', text: { type: 'mrkdwn', text } }];\n  if (buttons) {\n    blocks.push({ type: 'actions', elements: [\n      { type: 'button', text: { type: 'plain_text', text: 'Not the same person' }, action_id: 'ose_sanctions_clear', value: row.slug },\n    ] });\n  }\n  out.push({ json: Object.assign({}, row, { text, blocks }) });\n});\nreturn out;\n"
+      }
+    },
+    {
+      "id": "a73083f2-78ac-5203-ac3a-3a8a1f5acc01",
+      "name": "Reply about the sanctions screen",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2464,
+        -96
+      ],
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.channel }}"
+        },
+        "messageType": "block",
+        "blocksUi": "={{ JSON.stringify({ blocks: $json.blocks }) }}",
+        "text": "={{ $json.text }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false,
+          "thread_ts": {
+            "replyValues": {
+              "thread_ts": "={{ $json.thread_ts }}"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "IaMw5QbOtl3cY80f",
+          "name": "slack-bot"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "webhookId": "0310d12b-8169-5417-8887-a6e7ea9a4ba3"
+    },
+    {
+      "id": "d2b627b0-20b0-50e7-8a7c-832a490f32f1",
+      "name": "Skip sanctions replies Slack did not take",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2688,
+        -96
+      ],
+      "parameters": {
+        "jsCode": "// The Slack node continues on error so one unreachable row cannot starve the others. A\n// failed post arrives here as an error object with no message.ts. Recording that row would\n// mark a change as told when nobody saw it, so drop it: its sanctions columns stay as they\n// were and the next run, one SANCTIONS_CHECK_MINUTES later, posts again.\nconst rendered = $('Render sanctions thread reply').all();\nreturn $input.all()\n  .map((item, index) => ({ item, source: rendered[index] ? rendered[index].json : null }))\n  .filter(({ item, source }) => Boolean(source) && Boolean(item.json && item.json.message && item.json.message.ts))\n  .map(({ source }) => ({ json: source }));\n"
+      }
+    },
+    {
+      "id": "2c1f3b21-7c7c-5cab-bd0d-68b7356d42c9",
+      "name": "Record the sanctions screen",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2912,
+        0
+      ],
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ose_applications"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "slug",
+              "keyValue": "={{ $json.slug }}"
+            },
+            {
+              "keyName": "sanctions_checked_at",
+              "condition": "eq",
+              "keyValue": "={{ $json.claimed_at }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "sanctions_check": "={{ $json.sanctions_check }}",
+            "sanctions_check_reason": "={{ $json.sanctions_check_reason }}",
+            "sanctions_matches": "={{ $json.sanctions_matches }}",
+            "sanctions_screened": "={{ $json.sanctions_screened }}",
+            "sanctions_screened_at": "={{ $json.sanctions_screened_at || null }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "notes": "A row with a thread is recorded only once its reply landed, so a failed post is tried again on the next run. A row without a thread, or without a change, is recorded at once."
+    },
+    {
+      "id": "e632fe0b-8cb1-5847-b1d2-901318c36335",
+      "name": "Did OpenSanctions refuse the key?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2016,
+        288
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "7a5db46d-bb95-59be-8446-8a91c15362b4",
+              "leftValue": "={{ $json.refused === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "notes": "Placed lowest, so n8n runs it after the recording branch."
+    },
+    {
+      "id": "25109ec6-4cc7-5a93-8e01-5fae9f356dde",
+      "name": "Fail loudly when OpenSanctions refused the key",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        288
+      ],
+      "parameters": {
+        "jsCode": "// OpenSanctions refused the key or ran out of credits. Every screen fails until someone\n// fixes the account, and with it Approve for every application, so this run fails after\n// the rows were recorded and their threads told. The failure alert workflow posts it, and\n// its recovery check says so once a run succeeds again. The message names no person.\nconst count = $input.all().length;\nthrow new Error(`OpenSanctions refused the screening request for ${count === 1 ? '1 application' : `${count} applications`}: check the opensanctions-api key and the credit balance on opensanctions.org.`);\n"
+      }
+    }
+  ],
+  "connections": {
+    "Sanctions screening schedule": {
+      "main": [
+        [
+          {
+            "node": "Get rows waiting for a decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get rows waiting for a decision": {
+      "main": [
+        [
+          {
+            "node": "Screening due?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Screening due?": {
+      "main": [
+        [
+          {
+            "node": "Claim the row for screening",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim the row for screening": {
+      "main": [
+        [
+          {
+            "node": "Fetch the admins",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch the admins": {
+      "main": [
+        [
+          {
+            "node": "Ask for each admin's legal name",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask for each admin's legal name": {
+      "main": [
+        [
+          {
+            "node": "Build the screening request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build the screening request": {
+      "main": [
+        [
+          {
+            "node": "Screen on OpenSanctions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Screen on OpenSanctions": {
+      "main": [
+        [
+          {
+            "node": "Read the screening answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the screening answer": {
+      "main": [
+        [
+          {
+            "node": "Thread reply for the screen?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Did OpenSanctions refuse the key?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Thread reply for the screen?": {
+      "main": [
+        [
+          {
+            "node": "Render sanctions thread reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record the sanctions screen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render sanctions thread reply": {
+      "main": [
+        [
+          {
+            "node": "Reply about the sanctions screen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply about the sanctions screen": {
+      "main": [
+        [
+          {
+            "node": "Skip sanctions replies Slack did not take",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip sanctions replies Slack did not take": {
+      "main": [
+        [
+          {
+            "node": "Record the sanctions screen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Did OpenSanctions refuse the key?": {
+      "main": [
+        [
+          {
+            "node": "Fail loudly when OpenSanctions refused the key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "Europe/Berlin",
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "qWHuHamNdmvfrSRt"
+  },
+  "pinData": {}
+}
