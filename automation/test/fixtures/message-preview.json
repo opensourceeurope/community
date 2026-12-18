@@ -270,6 +270,14 @@
   },
   "Render reminder thread reply": {
     "feeds": {
+      "Reminder due": [
+        {
+          "slug": "sample-collective",
+          "form_invited_at": "2026-10-14T10:00:00.000Z",
+          "form_reminded_at": "2026-10-21T10:00:00.000Z",
+          "form_reminders": 1
+        }
+      ],
       "Mark reminded": [
         {
           "slug": "sample-collective",
@@ -288,7 +296,10 @@
           "collective_name": "Sample Collective",
           "collective_url": "https://opencollective.com/sample-collective",
           "slack_channel_id": "C0SAMPLE",
-          "slack_thread_ts": "1730000000.000100"
+          "slack_thread_ts": "1730000000.000100",
+          "form_invited_at": "2026-10-14T10:00:00.000Z",
+          "form_reminded_at": "2026-10-28T10:00:00.000Z",
+          "form_reminders": 2
         }
       ]
     }
@@ -440,7 +451,8 @@
           "collective_name": "Quiet Garden",
           "stage": "form_invited",
           "form_invited_at": "2026-10-28T10:00:00.000Z",
-          "form_reminded_at": null,
+          "form_reminded_at": "2026-11-11T10:00:00.000Z",
+          "form_reminders": 2,
           "slack_channel_id": "C0SAMPLE",
           "slack_thread_ts": "1730000000.000200"
         },
@@ -554,6 +566,15 @@
           "collective_url": "https://opencollective.com/sample-collective",
           "applicant_email": "applicant@example.org",
           "slug": "sample-collective"
+        },
+        {
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "applicant_email": "applicant@example.org",
+          "slug": "second-reminder",
+          "form_reminded_at": "2026-12-11T10:00:00.000Z",
+          "form_reminders": 1
         }
       ]
     }

@@ -80,8 +80,11 @@ services:
       # --- application config (see automation/infra/README.md) ---
       DRY_RUN: ${DRY_RUN}
       DRY_RUN_RECIPIENT: ${DRY_RUN_RECIPIENT}
-      REMINDER_AFTER_MINUTES: ${REMINDER_AFTER_MINUTES}
-      ESCALATE_AFTER_MINUTES: ${ESCALATE_AFTER_MINUTES}
+      # The form reminders and the escalation in apply 3. Defaulted here so a
+      # box whose .env predates them keeps deploying.
+      FORM_FIRST_REMINDER_MINUTES: ${FORM_FIRST_REMINDER_MINUTES:-10080}
+      FORM_REMINDER_EVERY_MINUTES: ${FORM_REMINDER_EVERY_MINUTES:-10080}
+      FORM_REMINDERS: ${FORM_REMINDERS:-2}
       SWEEP_CRON: ${SWEEP_CRON}
       SUMMARY_CRON: ${SUMMARY_CRON}
       # apply 3's own schedule. It is separate from SWEEP_CRON because the
