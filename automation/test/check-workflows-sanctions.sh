@@ -50,8 +50,8 @@ expect "the committed exports" pass
 
 fresh
 edit sanctions-screening.json "Build the screening request" jsCode \
-  "admin.country ? { country: [admin.country] } : {}" "admin.country ? { country: [admin.country], alias: [admin.slug] } : {}"
-expect "a query widened in apply 3b" "changes screeningQuery"
+  "properties: { name: [String(admin.legalName).trim()] }," "properties: { name: [String(admin.legalName).trim()], country: [admin.country] },"
+expect "a query that sends the country again" "changes screeningQuery"
 
 fresh
 edit decide-from-slack.json "Screen the admins on OpenSanctions now" jsonBody \

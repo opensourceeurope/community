@@ -1613,8 +1613,8 @@ fails between the two. The Open Collective token rotates as in
 
 apply 3b and apply 6 screen each applying Collective's admins against the
 sanctions lists through the OpenSanctions matching API, with the credential
-`opensanctions-api`. Each request sends an admin's legal name and the country the form gave,
-nothing else. Screening counts as commercial use under the OpenSanctions
+`opensanctions-api`. Each request sends an admin's legal name, nothing
+else. Screening counts as commercial use under the OpenSanctions
 licence, so the account needs paid credits: one credit for each admin screened.
 A request that fails costs nothing.
 

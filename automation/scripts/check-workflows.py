@@ -101,12 +101,12 @@ CHECKS = """\
    the old version kept running, and an export missing from MAP is never
    refreshed by export-workflows.py.
 
-12. The sanctions screen sends a legal name and a country, nothing else. Every
+12. The sanctions screen sends a legal name, nothing else. Every
    HTTP node calling api.opensanctions.org must POST to a /match/ endpoint, so
    no name lands in a URL log, with the opensanctions-api credential and a
    body that is exactly the queries the builder made. The builder's
-   screeningQuery must be the committed one, which puts only name and country
-   in a query, and the sanctions screening helpers must be the same text in
+   screeningQuery must be the committed one, which puts only the name in a
+   query, and the sanctions screening helpers must be the same text in
    every node that has a copy, since apply 3b screens and apply 6 checks the
    answer and the clearances with them. No node that builds a model request
    may name a sanctions_ column, outside comments.
@@ -153,7 +153,7 @@ SCREEN_HELPER_END = "// --- end of the sanctions screening helpers ---"
 # The only shape a query may take. Widening it is a deliberate change to this check.
 SCREEN_QUERY = """const screeningQuery = (admin) => ({
   schema: admin.type === 'INDIVIDUAL' ? 'Person' : 'LegalEntity',
-  properties: Object.assign({ name: [String(admin.legalName).trim()] }, admin.country ? { country: [admin.country] } : {}),
+  properties: { name: [String(admin.legalName).trim()] },
 });"""
 SANCTIONS_COLUMN = re.compile(r"\bsanctions_\w+")
 
@@ -850,7 +850,7 @@ def check_sanctions_screen(workflow, problems):
         if SCREEN_QUERY not in text:
             fail(problems, workflow, name,
                  "changes screeningQuery, which decides what goes to OpenSanctions: only "
-                 "the legal name and the country may")
+                 "the legal name may")
         helpers.append((workflow, name, text))
     for node in model_request_nodes(workflow, []):
         code = (node.get("parameters") or {}).get("jsCode") or ""

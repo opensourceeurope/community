@@ -369,9 +369,10 @@ The following rules are specific to OSE and add to that skill:
   fingerprint. Confirm screens the live admins again before deciding. A missing
   legal name, a failed or partial answer, or a new admin blocks, and so the
   legal name final call no longer opens Approve on its own. A match never
-  rejects, decides, or emails anyone. Only the legal name and the country the
-  form gave go to OpenSanctions, by POST, never a slug, an address, or another
-  answer. No legal name goes into a column, a Slack message, or the model's
+  rejects, decides, or emails anyone. Only the legal name goes to
+  OpenSanctions, by POST, never a slug, an address, a country, or another
+  answer. A country could only hide a match: the applicant picks it, and
+  OpenSanctions lowers the score of a listing in another country. No legal name goes into a column, a Slack message, or the model's
   input, and an OpenSanctions error is recorded by its status code alone,
   because its body can echo the query. The fingerprint in
   `sanctions_screened` is an unkeyed hash a guessed name can be tested
@@ -430,7 +431,7 @@ The following rules are specific to OSE and add to that skill:
   - Model requests that skip redaction or read an address column
   - Email copy that differs from `automation/emails`
   - An export with no entry in the id map of `export-workflows.py`
-  - A sanctions screen that sends more than a legal name and a country, or a
+  - A sanctions screen that sends more than a legal name, or a
     model request that reads a `sanctions_` column
 
   `check-workflows.py` reads only the exports, so refresh them and run the

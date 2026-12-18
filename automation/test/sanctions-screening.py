@@ -101,9 +101,9 @@ def run_cases(cases):
     return executions
 
 
-def fingerprint(legal_name, country):
+def fingerprint(legal_name):
     normal = " ".join(unicodedata.normalize("NFKC", legal_name).lower().split())
-    return hashlib.sha256(f"{normal}|{country}".encode()).hexdigest()
+    return hashlib.sha256(normal.encode()).hexdigest()
 
 
 # --- stand-ins -----------------------------------------------------------------------
@@ -176,13 +176,14 @@ def check_request(execution):
     assert item["state"] == "screen", item
     queries = item["request"]["queries"]
     assert set(queries) == {"q0", "q1"}, queries
-    assert queries["q0"] == {"schema": "Person", "properties": {"name": [ANNA_LEGAL], "country": ["Germany"]}}, queries
+    assert queries["q0"] == {"schema": "Person", "properties": {"name": [ANNA_LEGAL]}}, queries
     assert queries["q1"] == {"schema": "LegalEntity", "properties": {"name": [ORG_LEGAL]}}, queries
     sent = json.dumps(item["request"])
-    for leak in ("anna-example", "example-org", "sample-collective", "applicant@example.org", "Anna Example\""):
+    for leak in ("anna-example", "example-org", "sample-collective", "applicant@example.org", "Anna Example\"",
+                 "Germany", "country"):
         assert leak not in sent, f"{leak} reached the OpenSanctions request"
-    assert item["fingerprints"] == {"anna-example": fingerprint(ANNA_LEGAL, "Germany"),
-                                    "example-org": fingerprint(ORG_LEGAL, "")}, item["fingerprints"]
+    assert item["fingerprints"] == {"anna-example": fingerprint(ANNA_LEGAL),
+                                    "example-org": fingerprint(ORG_LEGAL)}, item["fingerprints"]
 
 
 def check_clear(execution):
@@ -190,8 +191,8 @@ def check_clear(execution):
     assert len(items) == 1, items
     one = items[0]
     assert one["sanctions_check"] == "clear" and one["action"] == "clear", one
-    assert json.loads(one["sanctions_screened"]) == {"anna-example": fingerprint(ANNA_LEGAL, "Germany"),
-                                                     "example-org": fingerprint(ORG_LEGAL, "")}
+    assert json.loads(one["sanctions_screened"]) == {"anna-example": fingerprint(ANNA_LEGAL),
+                                                     "example-org": fingerprint(ORG_LEGAL)}
     assert one["sanctions_matches"] == "[]", one
     assert ANNA_LEGAL not in json.dumps(one) and ORG_LEGAL not in json.dumps(one), "a legal name left the reader"
 
@@ -253,7 +254,7 @@ def render_steps(matches, clearances):
     return [("feed", "Read the screening answer", [item]), ("node", EXPORT, "Render sanctions thread reply")]
 
 
-SCREENED = json.dumps({"anna-example": fingerprint(ANNA_LEGAL, "Germany"), "example-org": fingerprint(ORG_LEGAL, "")})
+SCREENED = json.dumps({"anna-example": fingerprint(ANNA_LEGAL), "example-org": fingerprint(ORG_LEGAL)})
 STORED_MATCH = [{"admin": "anna-example", "entity_id": "NK-abc123", "caption": "x", "datasets": [], "score": 0.9}]
 
 def check_due(execution):
@@ -286,7 +287,7 @@ CASES = [
     {"case": "a row waits for apply 3 to find every legal name, unless it is escalated",
      "steps": [("feed", "Get rows waiting for a decision", DUE_ROWS), ("node", EXPORT, "Screening due?")],
      "check": check_due},
-    {"case": "only the legal name and country go to OpenSanctions",
+    {"case": "only the legal name goes to OpenSanctions",
      "steps": build_steps(row(), members(), legal_names()), "check": check_request},
     {"case": "a real OpenSanctions answer reads as one possible match",
      "steps": screen_steps(row(), REAL_ANSWER), "check": check_real_answer},
@@ -307,11 +308,10 @@ CASES = [
      "steps": screen_steps(row(), {"error": {"message": f'422 - {{"detail":[{{"input":"{ANNA_LEGAL}"}}]}}',
                                              "httpCode": "422"}}),
      "check": check_failed("HTTP 422")},
-    {"case": "a display name spelling another admin's slug cannot set a country",
-     "steps": build_steps(row(admin_countries="Anna Example (@example-org): Iran (@anna-example): Germany\n"
-                                              "Example Org (@example-org): Other or not sure"),
-                          members(), legal_names()),
-     "check": check_request},
+    {"case": "a changed country on the form screens nobody again",
+     "steps": screen_steps(row(sanctions_check="clear", sanctions_screened=SCREENED,
+                               admin_countries="Anna Example (@anna-example): Iran"), {}),
+     "check": check_state("unchanged")},
     {"case": "a missing legal name on an escalated application gets a reply",
      "steps": screen_steps(row(stage="escalated"), {}, names=legal_names(org="  "))
      + [("node", EXPORT, "Render sanctions thread reply")],
@@ -347,8 +347,8 @@ CASES = [
 
 # --- apply 6 ---------------------------------------------------------------------------
 
-FP_ANNA = fingerprint(ANNA_LEGAL, "Germany")
-FP_ORG = fingerprint(ORG_LEGAL, "")
+FP_ANNA = fingerprint(ANNA_LEGAL)
+FP_ORG = fingerprint(ORG_LEGAL)
 
 
 def click(action_id, user="UDECIDER"):
