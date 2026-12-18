@@ -694,9 +694,9 @@ anything. Before you switch, do the following:
    [Reading the data table from Postgres](#reading-the-data-table-from-postgres). Decided rows need nothing.
    A `form_invited` row never reached its applicant. It gets real reminders,
    which carry the form link, only until `form_reminders` reaches
-   `FORM_REMINDERS`, and after that only escalation. Delete such a row for a fresh invitation, which the
-   sweep sends with a new review and a new Slack thread, or contact the
-   applicant yourself. Delete any row a rehearsal touched, because it may hold
+   `FORM_REMINDERS`, and after that only escalation. Delete such a row for a
+   fresh invitation, which the sweep sends with a new review and a new Slack
+   thread, or contact the applicant yourself. Delete any row a rehearsal touched, because it may hold
    a tester's address in `contact_email`.
 3. Write `DRY_RUN=false` into `.env`, run `docker compose up -d n8n`, and expect
    `Recreated`. Then `docker exec infra-n8n-1 printenv DRY_RUN` prints `false`.
