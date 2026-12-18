@@ -229,6 +229,7 @@ def check_missing_name(execution):
     assert item["state"] == "missing_name" and item["request"] == {"queries": {}}, item
     one = read(execution)[0]
     assert one["sanctions_check"] == "missing_name" and one["missing"] == ["<!channel> Org"], one
+    assert one["action"] == "none", "a missing legal name posted a reply: apply 3 already says so"
 
 
 def check_state(state):
@@ -255,7 +256,23 @@ def render_steps(matches, clearances):
 SCREENED = json.dumps({"anna-example": fingerprint(ANNA_LEGAL, "Germany"), "example-org": fingerprint(ORG_LEGAL, "")})
 STORED_MATCH = [{"admin": "anna-example", "entity_id": "NK-abc123", "caption": "x", "datasets": [], "score": 0.9}]
 
+def check_due(execution):
+    due = sorted(item["slug"] for item in output(execution, "Screening due?"))
+    assert due == ["escalated-no-check", "names-complete"], due
+
+
+DUE_ROWS = [
+    {"slug": "names-complete", "stage": "awaiting_decision", "legal_name_check": "complete"},
+    {"slug": "names-missing", "stage": "awaiting_decision", "legal_name_check": "missing"},
+    {"slug": "names-unchecked", "stage": "awaiting_decision", "legal_name_check": ""},
+    {"slug": "escalated-no-check", "stage": "escalated", "legal_name_check": ""},
+    {"slug": "decided", "stage": "awaiting_decision", "legal_name_check": "complete", "decision": "approved"},
+]
+
 CASES = [
+    {"case": "a row waits for apply 3 to find every legal name, unless it is escalated",
+     "steps": [("feed", "Get rows waiting for a decision", DUE_ROWS), ("node", EXPORT, "Screening due?")],
+     "check": check_due},
     {"case": "only the legal name and country go to OpenSanctions",
      "steps": build_steps(row(), members(), legal_names()), "check": check_request},
     {"case": "no match on any admin is clear",

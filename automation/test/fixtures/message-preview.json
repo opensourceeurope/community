@@ -1660,36 +1660,6 @@
             "sam-example": "f-sam"
           },
           "clearances": [],
-          "missing": [
-            "Sam <!channel>"
-          ],
-          "sanctions_screened": "",
-          "sanctions_screened_at": null,
-          "refused": false,
-          "action": "missing_name",
-          "sanctions_check": "missing_name",
-          "sanctions_check_reason": "1 admin has no legal name",
-          "sanctions_matches": "[]"
-        },
-        {
-          "slug": "sample-collective",
-          "channel": "C0SAMPLE",
-          "thread_ts": "1730000000.000100",
-          "admins": [
-            {
-              "slug": "ada-example",
-              "name": "Ada Example"
-            },
-            {
-              "slug": "sam-example",
-              "name": "Sam <!channel>"
-            }
-          ],
-          "fingerprints": {
-            "ada-example": "f-ada",
-            "sam-example": "f-sam"
-          },
-          "clearances": [],
           "missing": [],
           "sanctions_screened": "",
           "sanctions_screened_at": null,
