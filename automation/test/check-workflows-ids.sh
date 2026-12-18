@@ -31,6 +31,19 @@ open(path, "w").write(text.replace(old, new))
 PY
 }
 
+waiting_add() {  # waiting_add <file>: adds it to NOT_YET_DEPLOYED, whatever that holds now
+  python3 - "$WORK/automation/scripts/export-workflows.py" "$1" <<'PY'
+import ast, re, sys
+path, name = sys.argv[1:]
+text = open(path).read()
+line = re.search(r"^NOT_YET_DEPLOYED = (.*)$", text, re.M)
+assert line, "no NOT_YET_DEPLOYED line"
+waiting = set(ast.literal_eval(line.group(1).replace("set()", "[]"))) | {name}
+new = "NOT_YET_DEPLOYED = {" + ", ".join(repr(w).replace("'", '"') for w in sorted(waiting)) + "}"
+open(path, "w").write(text[:line.start()] + new + text[line.end():])
+PY
+}
+
 expect() {  # expect <case> <text the output must contain, or "pass">
   local out rc=0
   out=$(python3 -B "$WORK/automation/scripts/check-workflows.py" 2>&1) || rc=$?
@@ -56,11 +69,11 @@ expect "a new export nobody listed" "brand-new.json: not in MAP or NOT_YET_DEPLO
 
 fresh
 cp "$WORK/automation/n8n/review.json" "$WORK/automation/n8n/brand-new.json"
-map_edit 'NOT_YET_DEPLOYED = set()' 'NOT_YET_DEPLOYED = {"brand-new.json"}'
+waiting_add brand-new.json
 expect "a new export waiting for its id" "pass"
 
 fresh
-map_edit 'NOT_YET_DEPLOYED = set()' 'NOT_YET_DEPLOYED = {"review.json"}'
+waiting_add review.json
 expect "a file in both lists" "review.json: in both MAP and NOT_YET_DEPLOYED"
 
 fresh
