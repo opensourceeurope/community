@@ -446,10 +446,15 @@ The following rules are specific to OSE and add to that skill:
   one atomic update. Refresh the exports in the same sitting. The deploy timer
   restores the version from `main` within ten minutes, so merge the export first
   or the edit vanishes.
-- Never activate a workflow without asking. New and changed workflows are
-  deployed inactive. Activation is the user's explicit call, every time.
-  `ose-inactive-workflows.timer` posts to Slack while one waits, so tell the
-  user a new workflow has landed rather than assume they saw it.
+- Never activate a workflow without asking. A new workflow is deployed
+  inactive, and a changed one keeps the state it had. Activation is the user's
+  explicit call, every time. A pull request that adds an export says so when it
+  is opened and again at the merge, and the agent hands the operator the command
+  that publishes it once the deploy has created it, with its live id:
+  `ssh debian@{VPS_HOST} 'cd ~/community/automation/infra && docker compose exec -T n8n n8n publish:workflow --id=<id>'`.
+  A running n8n applies it within seconds, with no restart. Publish a callee
+  before its caller. `ose-inactive-workflows.timer` posts to Slack while one
+  waits, but never rely on that alert to tell the user.
 
 ## Infra on the box (`automation/infra/`)
 
@@ -460,7 +465,10 @@ the `new-instance` skill in `.claude/skills/` describes.
 - The operator runs every command on the box. An agent never logs into it
   with `ssh` or `scp` and never asks for `ssh-add` so it can. It writes
   one-shot `ssh debian@{VPS_HOST} '...'` commands for the operator's laptop,
-  says what output to expect, and waits for the pasted result. Never a block
+  says what output to expect, and waits for the pasted result. In the chat the
+  command carries the real host when the agent knows it, from the outputs of
+  the operator's local tofu state, so it runs as pasted. Only the repository
+  keeps `{VPS_HOST}`. Never a block
   to paste into an open session, and never one ending in `exit`: a passphrase
   prompt swallows the paste, the rest runs on the laptop, and `exit` closes
   the operator's terminal.
