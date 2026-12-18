@@ -830,9 +830,9 @@ python3 -B automation/test/check-payout-sources.py
 
 OSE does not approve a Collective whose admin is on a sanctions list. apply 3b
 screens every admin against all sanctions lists that OpenSanctions collects,
-and apply 6 holds the Slack Approve button back until each admin is clear or
+and apply 6 blocks the Slack Approve button until each admin is clear or
 each possible match has been looked at by a person. It is a check before an
-approval, and only that. Payees are covered by country, in "Payout countries".
+approval and does nothing else. Payees are covered by country, in "Payout countries".
 
 ### What is screened
 
@@ -870,16 +870,15 @@ the thread, so it can be marked like any other.
 
 apply 3b replies in the application's thread when the result changes:
 
-- Every admin clear, and Approve is open as far as sanctions go.
-- A possible match, naming the admin by public name and linking the listed
-  entry on OpenSanctions with its score. The legal name never reaches Slack. A
+- Every admin is clear, so sanctions no longer block Approve.
+- A possible match names the admin by public name and links the listed entry
+  on OpenSanctions with its score. The legal name never reaches Slack. A
   reviewer compares the two on Open Collective, where OSE's admins see the legal
   name, and on the OpenSanctions page, which shows the entry's dates of birth,
   nationality and sources. The reply carries a Not the same person button.
-- A screen that could not tell, which runs again on its own and keeps Approve
-  blocked.
-- On an escalated application, an admin without a legal name. On any other
-  application apply 3's legal name replies already say so.
+- A screen that failed runs again on its own and keeps Approve blocked.
+- On an escalated application, the reply says when an admin has no legal name.
+  On any other application apply 3's legal name replies already say so.
 
 Not the same person opens a dialog listing the open matches and asks for a
 reason. Anyone in `SLACK_DECIDERS` may mark a match, the same people who may

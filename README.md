@@ -115,12 +115,12 @@ the applicant nothing. "Payout countries" in the
 Before an approval, every admin of the Collective is screened against the
 international sanctions lists, through [OpenSanctions](https://www.opensanctions.org).
 Only each admin's legal name is sent, read from the admin's own Open Collective
-account. The Approve button stays blocked until every admin is screened with no
-match, or a person in OSE has compared each possible match with the admin and
-marked it as not the same person, with a reason that stays in the thread. There
-is no way around it from Slack, and a missing legal name blocks too. A match
-never rejects, decides, or emails anyone. A person looks at it, and anything
-that looks real goes to a lawyer. "Sanctions screening" in the
+account. The Approve button stays blocked until every admin is screened. A
+possible match blocks it until a person in OSE compares the match with the
+admin, marks it as not the same person, and gives a reason. The reason stays in
+the thread. Slack has no override, and a missing legal name also blocks
+Approve. A match never rejects, decides, or emails anyone. A person looks at
+it, and if they judge it to be the same person, a lawyer reviews it. "Sanctions screening" in the
 [automation README](automation/README.md#sanctions-screening) explains it in
 full.
 

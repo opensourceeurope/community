@@ -1611,7 +1611,7 @@ fails between the two. The Open Collective token rotates as in
 
 ## The OpenSanctions credential
 
-apply 3b and apply 6 screen each applying Collective's admins against the
+apply 3b and apply 6 screen the admins of each Collective that applies against the
 sanctions lists through the OpenSanctions matching API, with the credential
 `opensanctions-api`. Each request sends an admin's legal name, nothing
 else. Screening counts as commercial use under the OpenSanctions
