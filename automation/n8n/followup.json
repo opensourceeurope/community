@@ -4,7 +4,7 @@
     {
       "id": "f1a2b3c4-d5e6-4f7a-8b9c-1d2e3f4a5b6c",
       "name": "Follow-up schedule",
-      "notes": "Runs on FOLLOWUP_CRON, every 5 minutes when unset, and not on the hourly SWEEP_CRON the other stages use. The reason is the invitation wait. Claimable for the invitation? holds a row until it is INVITE_AFTER_MINUTES old, and the direct call from apply 2 arrives seconds after the application, so that call always finds the row too young and does nothing. The invitation is sent by the first scheduled run after the wait. On an hourly schedule that meant waiting up to an hour instead of 5 minutes. A run with nothing due only reads the data table, because Open Collective is asked only after a row is claimed, so running every 5 minutes is cheap. All timers are derived from stage + timestamps on this cadence, never from Wait nodes, so a restart cannot drop a pending reminder. Shortening REMINDER_AFTER_MINUTES / ESCALATE_AFTER_MINUTES does nothing unless FOLLOWUP_CRON is at least as frequent.",
+      "notes": "Runs on FOLLOWUP_CRON, every 5 minutes when unset, and not on the hourly SWEEP_CRON the other stages use. The reason is the invitation wait. Claimable for the invitation? holds a row until it is INVITE_AFTER_MINUTES old, and the direct call from apply 2 arrives seconds after the application, so that call always finds the row too young and does nothing. The invitation is sent by the first scheduled run after the wait. On an hourly schedule that meant waiting up to an hour instead of 5 minutes. A run with nothing due only reads the data table, because Open Collective is asked only after a row is claimed, so running every 5 minutes is cheap. All timers are derived from stage + timestamps on this cadence, never from Wait nodes, so a restart cannot drop a pending reminder. Shortening FORM_FIRST_REMINDER_MINUTES / FORM_REMINDER_EVERY_MINUTES does nothing unless FOLLOWUP_CRON is at least as frequent.",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.4,
       "position": [
@@ -119,7 +119,7 @@
     {
       "id": "a8b9c0d1-e2f3-4a4b-9c5d-8e9f0a1b2c3d",
       "name": "Reminder due",
-      "notes": "Exactly one reminder: form_reminded_at empty AND the invite older than REMINDER_AFTER_MINUTES.",
+      "notes": "Up to FORM_REMINDERS reminders while the applicant has not started the form: the first FORM_FIRST_REMINDER_MINUTES after the invitation, the rest FORM_REMINDER_EVERY_MINUTES after the one before. A row reminded before form_reminders existed counts as reminded once. No reminder goes out once the escalation's time limit has passed, so the two never fire in one run.",
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.2,
       "position": [
@@ -138,7 +138,27 @@
           "conditions": [
             {
               "id": "b9c0d1e2-f3a4-4b5c-8d6e-9f0a1b2c3d4e",
-              "leftValue": "={{ !$json.form_reminded_at && !!$json.form_invited_at && DateTime.fromISO($json.form_invited_at) < $now.minus({ minutes: Number($env.REMINDER_AFTER_MINUTES || 10080) }) }}",
+              "leftValue": "={{ !!$json.form_invited_at && Number($json.form_reminders || ($json.form_reminded_at ? 1 : 0)) < Number($env.FORM_REMINDERS || 2) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
+              "leftValue": "={{ $json.form_reminded_at ? DateTime.fromISO($json.form_reminded_at) < $now.minus({ minutes: Number($env.FORM_REMINDER_EVERY_MINUTES || 10080) }) : DateTime.fromISO($json.form_invited_at) < $now.minus({ minutes: Number($env.FORM_FIRST_REMINDER_MINUTES || 10080) }) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f6a",
+              "leftValue": "={{ DateTime.fromISO($json.form_invited_at) > $now.minus({ minutes: Number($env.FORM_FIRST_REMINDER_MINUTES || 10080) + Number($env.FORM_REMINDERS || 2) * Number($env.FORM_REMINDER_EVERY_MINUTES || 10080) }) }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -180,6 +200,7 @@
           "mappingMode": "defineBelow",
           "value": {
             "form_reminded_at": "={{ $now.toISO() }}",
+            "form_reminders": "={{ Number($('Reminder due').item.json.form_reminders || ($('Reminder due').item.json.form_reminded_at ? 1 : 0)) + 1 }}",
             "dry_run": "={{ $('Render reminder').item.json.suppressed }}"
           },
           "matchingColumns": [],
@@ -219,7 +240,7 @@
     {
       "id": "f3a4b5c6-d7e8-4f9a-8b0c-3d4e5f6a7b8c",
       "name": "Escalation due",
-      "notes": "Already reminded and silent for another ESCALATE_AFTER_MINUTES → a human decides. The stage becomes escalated, which is non-terminal: the row resumes its normal path if the applicant acts.",
+      "notes": "Every reminder sent and silent for another FORM_REMINDER_EVERY_MINUTES, or at the latest FORM_FIRST_REMINDER_MINUTES plus FORM_REMINDERS times FORM_REMINDER_EVERY_MINUTES after the invitation, even when a reminder could not be sent → a human decides. The stage becomes escalated, which is non-terminal: the row resumes its normal path if the applicant acts.",
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.2,
       "position": [
@@ -238,7 +259,7 @@
           "conditions": [
             {
               "id": "a4b5c6d7-e8f9-4a0b-9c1d-4e5f6a7b8c9d",
-              "leftValue": "={{ !!$json.form_reminded_at && DateTime.fromISO($json.form_reminded_at) < $now.minus({ minutes: Number($env.ESCALATE_AFTER_MINUTES || 10080) }) }}",
+              "leftValue": "={{ (Number($json.form_reminders || ($json.form_reminded_at ? 1 : 0)) >= Number($env.FORM_REMINDERS || 2) && !!$json.form_reminded_at && DateTime.fromISO($json.form_reminded_at) < $now.minus({ minutes: Number($env.FORM_REMINDER_EVERY_MINUTES || 10080) })) || (!!$json.form_invited_at && DateTime.fromISO($json.form_invited_at) < $now.minus({ minutes: Number($env.FORM_FIRST_REMINDER_MINUTES || 10080) + Number($env.FORM_REMINDERS || 2) * Number($env.FORM_REMINDER_EVERY_MINUTES || 10080) })) }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -442,7 +463,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Every word of this message is fixed, so there is nothing to escape for Slack: no\n// applicant, collective or model text is interpolated into it.\nreturn $input.all()\n  .filter((item) => item.json.slack_thread_ts && item.json.slack_channel_id)\n  .map((item) => ({ json: {\n    slug: item.json.slug,\n    channel: item.json.slack_channel_id,\n    thread_ts: item.json.slack_thread_ts,\n    text: ':alarm_clock: No form yet. Reminder sent to the applicant',\n  } }));"
+        "jsCode": "// Every word of this message is fixed or a number, so there is nothing to escape for\n// Slack: no applicant, collective or model text is interpolated into it. The count is the\n// one Mark reminded wrote, worked out again from the row Reminder due read, by slug, so the\n// reply does not depend on what the data table update returns.\nconst max = Number($env.FORM_REMINDERS || 2);\nconst sent = {};\n$('Reminder due').all().forEach((item) => {\n  const row = item.json;\n  sent[row.slug] = Number(row.form_reminders || (row.form_reminded_at ? 1 : 0)) + 1;\n});\nreturn $input.all()\n  .filter((item) => item.json.slack_thread_ts && item.json.slack_channel_id)\n  .map((item) => ({ json: {\n    slug: item.json.slug,\n    channel: item.json.slack_channel_id,\n    thread_ts: item.json.slack_thread_ts,\n    text: `:alarm_clock: No form yet. Reminder ${sent[item.json.slug] || 1} of ${max} sent to the applicant`,\n  } }));"
       }
     },
     {
@@ -495,7 +516,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Escalation is the one stage that asks a person to do something, so it also marks the\n// parent. Reviewers scan the channel for parents carrying this reaction.\n//\n// The collective's name and URL are the applicant's own words, so they are data, not\n// markup: a collective named <!channel>, or a masked link like\n// <https://evil.example|opencollective.com/theirs> where the URL should be, would otherwise\n// be honoured by Slack in the reviewers' channel. Escape the three characters Slack treats\n// as control characters, & first so the other two are not escaped twice. Only the\n// applicant-derived values go through escapeSlack: the fixed wording keeps its *bold* and\n// its :rotating_light:, and org resolves from our own host list.\nconst ORG_NAMES = { OSE: 'Open Source Europe' };\n\nconst escapeSlack = (value) => String(value)\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\n\nconst minutes = Number($env.ESCALATE_AFTER_MINUTES || 10080);\nconst days = Math.round(minutes / 1440);\nreturn $input.all()\n  .filter((item) => item.json.slack_thread_ts && item.json.slack_channel_id)\n  .map((item) => {\n    const row = item.json;\n    const org = ORG_NAMES[row.org] || row.org;\n    const text = [\n      `:rotating_light: *${escapeSlack(row.collective_name)}* has not filled the form ${days} days after the reminder.`,\n      `Someone needs to decide what happens to this application. ${escapeSlack(row.collective_url)}`,\n      `Applied to ${org}.`,\n    ].join('\\n');\n    // The Approve and Reject buttons apply 6 answers, as on a submitted form, because a\n    // person decides an escalated application too, usually by closing it for lack of a\n    // response. Each button carries the slug alone, and apply 6 reads the rest from the row.\n    const blocks = [\n      { type: 'section', text: { type: 'mrkdwn', text } },\n      { type: 'actions', block_id: 'ose_decision', elements: [\n        { type: 'button', action_id: 'ose_decide_approve', style: 'primary', value: row.slug,\n          text: { type: 'plain_text', text: 'Approve…' } },\n        { type: 'button', action_id: 'ose_decide_reject', style: 'danger', value: row.slug,\n          text: { type: 'plain_text', text: 'Reject…' } },\n        { type: 'button', action_id: 'ose_ask', value: row.slug,\n          text: { type: 'plain_text', text: 'Ask the applicant…' } },\n      ] },\n    ];\n    return { json: {\n      slug: row.slug,\n      channel: row.slack_channel_id,\n      thread_ts: row.slack_thread_ts,\n      text,\n      blocks,\n    } };\n  });"
+        "jsCode": "// Escalation is the one stage that asks a person to do something, so it also marks the\n// parent. Reviewers scan the channel for parents carrying this reaction.\n//\n// The collective's name and URL are the applicant's own words, so they are data, not\n// markup: a collective named <!channel>, or a masked link like\n// <https://evil.example|opencollective.com/theirs> where the URL should be, would otherwise\n// be honoured by Slack in the reviewers' channel. Escape the three characters Slack treats\n// as control characters, & first so the other two are not escaped twice. Only the\n// applicant-derived values go through escapeSlack: the fixed wording keeps its *bold* and\n// its :rotating_light:, and org resolves from our own host list.\nconst ORG_NAMES = { OSE: 'Open Source Europe' };\n\nconst escapeSlack = (value) => String(value)\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\n\nreturn $input.all()\n  .filter((item) => item.json.slack_thread_ts && item.json.slack_channel_id)\n  .map((item) => {\n    const row = item.json;\n    const org = ORG_NAMES[row.org] || row.org;\n    const reminders = Number(row.form_reminders || (row.form_reminded_at ? 1 : 0));\n    const invited = Date.parse(row.form_invited_at);\n    const after = reminders === 0 ? 'no reminder' : reminders === 1 ? '1 reminder' : `${reminders} reminders`;\n    const when = Number.isNaN(invited) ? ` after ${after}`\n      : `, ${Math.floor((Date.now() - invited) / 86400000)} days after the invitation and ${after}`;\n    const text = [\n      `:rotating_light: *${escapeSlack(row.collective_name)}* has not filled in the form${when}.`,\n      `Someone needs to decide what happens to this application. ${escapeSlack(row.collective_url)}`,\n      `Applied to ${org}.`,\n    ].join('\\n');\n    // The Approve and Reject buttons apply 6 answers, as on a submitted form, because a\n    // person decides an escalated application too, usually by closing it for lack of a\n    // response. Each button carries the slug alone, and apply 6 reads the rest from the row.\n    const blocks = [\n      { type: 'section', text: { type: 'mrkdwn', text } },\n      { type: 'actions', block_id: 'ose_decision', elements: [\n        { type: 'button', action_id: 'ose_decide_approve', style: 'primary', value: row.slug,\n          text: { type: 'plain_text', text: 'Approve…' } },\n        { type: 'button', action_id: 'ose_decide_reject', style: 'danger', value: row.slug,\n          text: { type: 'plain_text', text: 'Reject…' } },\n        { type: 'button', action_id: 'ose_ask', value: row.slug,\n          text: { type: 'plain_text', text: 'Ask the applicant…' } },\n      ] },\n    ];\n    return { json: {\n      slug: row.slug,\n      channel: row.slack_channel_id,\n      thread_ts: row.slack_thread_ts,\n      text,\n      blocks,\n    } };\n  });"
       }
     },
     {
