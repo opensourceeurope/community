@@ -297,6 +297,12 @@ CASES = [
                                               "Example Org (@example-org): Other or not sure"),
                           members(), legal_names()),
      "check": check_request},
+    {"case": "a missing legal name on an escalated application gets a reply",
+     "steps": screen_steps(row(stage="escalated"), {}, names=legal_names(org="  "))
+     + [("node", EXPORT, "Render sanctions thread reply")],
+     "check": lambda e: (read(e)[0]["action"] == "missing_name"
+                         and "&lt;!channel&gt; Org" in output(e, "Render sanctions thread reply")[0]["text"])
+     or (_ for _ in ()).throw(AssertionError(output(e, "Render sanctions thread reply")))},
     {"case": "a missing legal name screens nobody",
      "steps": screen_steps(row(), {}, names=legal_names(org="  ")), "check": check_missing_name},
     {"case": "more admins than one request reads fails",
@@ -508,6 +514,12 @@ CASES += [
     {"case": "confirm: a match nobody cleared blocks",
      "steps": confirm_steps(decide_row(sanctions_check="clear", sanctions_clearances=CLEARED_ANNA), BOTH_MATCH),
      "check": check_confirm_blocked("possible match")},
+    {"case": "confirm: a match the row does not list asks apply 3b to screen again",
+     "steps": confirm_steps(decide_row(sanctions_check="clear", sanctions_clearances=CLEARED_ANNA), BOTH_MATCH),
+     "check": lambda e: chosen(e).get("sanctions_rescreen") is True or (_ for _ in ()).throw(AssertionError(chosen(e)))},
+    {"case": "confirm: a match the row already lists does not screen again",
+     "steps": confirm_steps(decide_row(**MATCH_ROW, sanctions_clearances=CLEARED_ANNA), BOTH_MATCH),
+     "check": lambda e: chosen(e).get("sanctions_rescreen") is False or (_ for _ in ()).throw(AssertionError(chosen(e)))},
     {"case": "confirm: matches cleared for the same names approve",
      "steps": confirm_steps(decide_row(sanctions_clearances=CLEARED_BOTH), BOTH_MATCH), "check": check_confirm_ok},
     {"case": "confirm: a clearance for an edited name does not count",
