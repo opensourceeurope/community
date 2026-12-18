@@ -478,6 +478,23 @@ python3 automation/test/slack-decision.py
 
 It needs Docker. CI runs it after the admin nodes test.
 
+## Testing the sanctions screening
+
+[`test/sanctions-screening.py`](test/sanctions-screening.py) runs apply 3b's
+nodes and apply 6's sanctions nodes inside the n8n image production runs, with
+stand-ins for Open Collective, OpenSanctions, and the data table. It checks
+that only the legal name is sent, how each answer is read, a real OpenSanctions
+answer included, which applications are due, the Approve gate on the click and
+on Confirm, and the Not the same person dialog.
+
+Run it with the following command:
+
+```bash
+python3 automation/test/sanctions-screening.py
+```
+
+It needs Docker. CI runs it after the Slack decision path test.
+
 ## Testing the README fetch
 
 [`test/readme-fetch.py`](test/readme-fetch.py) runs the two README nodes of
@@ -691,7 +708,7 @@ is not a verdict, and only a payout problem reaches an applicant.
 
 Countries on the FATF or EU risk lists carry tags for reviewers. A tag never
 becomes a verdict or a message to an applicant on its own. Sanctions are not in
-this list. They are planned as a separate check.
+this list. "Sanctions screening" below covers the admins of each applicant.
 
 ### Sources
 
@@ -808,6 +825,81 @@ python3 automation/scripts/check-payout-countries.py
 python3 -B automation/test/check-payout-countries.py
 python3 -B automation/test/check-payout-sources.py
 ```
+
+## Sanctions screening
+
+OSE does not approve a Collective whose admin is on a sanctions list. apply 3b
+screens every admin against all sanctions lists that OpenSanctions collects,
+and apply 6 holds the Slack Approve button back until each admin is clear or
+each possible match has been looked at by a person. It is a check before an
+approval, and only that. Payees are covered by country, in "Payout countries".
+
+### What is screened
+
+- Every admin of the Collective as Open Collective lists them when the screen
+  runs, so an admin who joins later is screened too. A second admin or other
+  admins named only on the form are screened once they join on Open
+  Collective.
+- Each admin's legal name, read on the admin's own account, sent as a person or,
+  for an organisation, as a legal entity. Nothing else is sent: no slug, no
+  address, no other answer, and no country. The applicant picks the country on
+  the form, and OpenSanctions lowers the score of a listing in another country,
+  so a country could only hide a match.
+- The request goes to OpenSanctions' matching API for its `sanctions`
+  collection, by POST, so no name lands in a URL. A result that reaches the
+  score threshold in the request is a possible match. `check-workflows.py`
+  check 12 fails any change that sends more.
+
+### When it runs
+
+apply 3b runs every ten minutes. It takes an application waiting for a
+decision once apply 3 has found a legal name for every admin, since Approve
+waits for that anyway, and an escalated application without waiting. It reads
+the admins on Open Collective at most every `SANCTIONS_CHECK_MINUTES` and
+screens only when an admin or a legal name changed since the last screen. Each
+screen costs one OpenSanctions credit per admin. The `opensanctions-api`
+credential holds the key, as "The OpenSanctions credential" in
+[`infra/README.md`](infra/README.md) describes.
+
+Confirm in apply 6 screens the admins once more, as Open Collective lists them
+at that moment, before it asks Open Collective to approve. A match that only
+this screen found makes apply 3b screen again on its next run and post it in
+the thread, so it can be marked like any other.
+
+### What reviewers see
+
+apply 3b replies in the application's thread when the result changes:
+
+- Every admin clear, and Approve is open as far as sanctions go.
+- A possible match, naming the admin by public name and linking the listed
+  entry on OpenSanctions with its score. The legal name never reaches Slack. A
+  reviewer compares the two on Open Collective, where OSE's admins see the legal
+  name, and on the OpenSanctions page, which shows the entry's dates of birth,
+  nationality and sources. The reply carries a Not the same person button.
+- A screen that could not tell, which runs again on its own and keeps Approve
+  blocked.
+- On an escalated application, an admin without a legal name. On any other
+  application apply 3's legal name replies already say so.
+
+Not the same person opens a dialog listing the open matches and asks for a
+reason. Anyone in `SLACK_DECIDERS` may mark a match, the same people who may
+approve. The mark holds only for that admin, that listed entry, and that legal
+name, so an edited name or a new listing needs a new look. The thread shows who
+marked what and why.
+
+If it is the same person, do not approve. Talk to a lawyer before rejecting or
+telling the applicant anything. Nothing in the pipeline rejects, decides, or
+emails anyone because of a match.
+
+### What it does not cover
+
+- A host admin can still approve on the Open Collective dashboard. The gate
+  binds the Slack buttons only. A dashboard approval whose screen was not clear
+  gets an alarm in the decision reply, so a person checks it at once.
+- People the Collective pays are not screened by name. Their countries are
+  checked in "Payout countries".
+- The weekly digest flags an application waiting on a possible match or on a
+  screen that keeps failing.
 
 ## Email templates
 

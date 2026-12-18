@@ -112,6 +112,18 @@ request, which a person merges. Like the reads above, it is advisory and tells
 the applicant nothing. "Payout countries" in the
 [automation README](automation/README.md#payout-countries) explains it in full.
 
+Before an approval, every admin of the Collective is screened against the
+international sanctions lists, through [OpenSanctions](https://www.opensanctions.org).
+Only each admin's legal name is sent, read from the admin's own Open Collective
+account. The Approve button stays blocked until every admin is screened with no
+match, or a person in OSE has compared each possible match with the admin and
+marked it as not the same person, with a reason that stays in the thread. There
+is no way around it from Slack, and a missing legal name blocks too. A match
+never rejects, decides, or emails anyone. A person looks at it, and anything
+that looks real goes to a lawyer. "Sanctions screening" in the
+[automation README](automation/README.md#sanctions-screening) explains it in
+full.
+
 Every update about every application appears in one Slack channel. The first
 message about an application starts a thread. Every later step replies in that
 thread with one of the following:
@@ -123,6 +135,8 @@ thread with one of the following:
 - The answers
 - The summary
 - Whether OSE can pay the admins and payees in their countries
+- The sanctions screening of the admins, and who marked a possible match as not
+  the same person, and why
 - The Approve, Reject and Ask the applicant buttons
 - Every question emailed with Ask
 - Who decided
