@@ -372,7 +372,8 @@ The following rules are specific to OSE and add to that skill:
   rejects, decides, or emails anyone. Only the legal name goes to
   OpenSanctions, by POST, never a slug, an address, a country, or another
   answer. A country could only hide a match: the applicant picks it, and
-  OpenSanctions lowers the score of a listing in another country. No legal name goes into a column, a Slack message, or the model's
+  OpenSanctions lowers the score of a listing in another country. No legal
+  name goes into a column, a Slack message, or the model's
   input, and an OpenSanctions error is recorded by its status code alone,
   because its body can echo the query. The fingerprint in
   `sanctions_screened` is an unkeyed hash a guessed name can be tested
