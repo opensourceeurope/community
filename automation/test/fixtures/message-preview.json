@@ -1666,7 +1666,7 @@
           "refused": true,
           "action": "failed",
           "sanctions_check": "failed",
-          "sanctions_check_reason": "OpenSanctions refused the request: 402 - Payment Required",
+          "sanctions_check_reason": "OpenSanctions refused the request (HTTP 402)",
           "sanctions_matches": "[]"
         },
         {

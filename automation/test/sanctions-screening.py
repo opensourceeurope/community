@@ -269,12 +269,27 @@ DUE_ROWS = [
     {"slug": "decided", "stage": "awaiting_decision", "legal_name_check": "complete", "decision": "approved"},
 ]
 
+# A real answer from /match/sanctions, trimmed to the fields the workflows read: a listed
+# person who matches, and a made-up name that does not. OpenSanctions lists every source
+# that mentions an entity, not only sanctions lists.
+REAL_ANSWER = json.loads(r"""{"responses": {"q0": {"status": 200, "results": [{"id": "Q7747", "caption": "Vladimir Putin", "schema": "Person", "score": 1.0, "match": true, "datasets": ["gb_coh_disqualified", "wd_categories", "wd_peps", "wd_curated", "ru_kremlin_persons", "ua_nsdc_sanctions", "mc_fund_freezes", "eu_fsf", "eu_journal_sanctions", "au_dfat_sanctions", "ua_war_sanctions", "be_fod_sanctions", "ch_seco_sanctions", "kp_rusi_reports", "gb_fcdo_sanctions", "us_cia_world_leaders", "ca_dfatd_sema_sanctions", "jp_mof_sanctions", "us_trade_csl", "wikidata", "lt_fiu_freezes", "nz_russia_sanctions", "ann_pep_positions", "us_sam_exclusions", "fr_tresor_gels_avoir", "ru_acf_bribetakers", "tw_shtc", "us_ofac_sdn"]}], "total": {"value": 1, "relation": "eq"}}, "q1": {"status": 200, "results": [], "total": {"value": 0, "relation": "eq"}}}, "limit": 5}""")
+
+
+def check_real_answer(execution):
+    one = read(execution)[0]
+    assert one["sanctions_check"] == "possible_match" and one["action"] == "possible_match", one
+    matches = json.loads(one["sanctions_matches"])
+    assert [(m["admin"], m["entity_id"]) for m in matches] == [("anna-example", "Q7747")], matches
+
+
 CASES = [
     {"case": "a row waits for apply 3 to find every legal name, unless it is escalated",
      "steps": [("feed", "Get rows waiting for a decision", DUE_ROWS), ("node", EXPORT, "Screening due?")],
      "check": check_due},
     {"case": "only the legal name and country go to OpenSanctions",
      "steps": build_steps(row(), members(), legal_names()), "check": check_request},
+    {"case": "a real OpenSanctions answer reads as one possible match",
+     "steps": screen_steps(row(), REAL_ANSWER), "check": check_real_answer},
     {"case": "no match on any admin is clear",
      "steps": screen_steps(row(), {"responses": {"q0": no_match(), "q1": no_match()}}), "check": check_clear},
     {"case": "a match is a possible match, escaped, with the button",
