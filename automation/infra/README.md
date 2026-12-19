@@ -61,9 +61,12 @@ in [`tofu/scaleway-box/`](tofu/scaleway-box/).
 The stack needs about 750 MB: n8n 450 to 600 MB, Postgres about 180 MB, and
 Caddy about 40 MB, for a few workflow executions a day. n8n grows past 1 GB for
 a moment during a busy run, and the swap file takes that peak. CPU stays near
-1%. What fills the disk is execution history, not load, and
-`EXECUTIONS_DATA_PRUNE`, in the table under [Variables this compose file
-needs](#variables-this-compose-file-needs), keeps it bounded.
+1%. What fills the disk is execution history, the daily dumps, and old images,
+not load. `EXECUTIONS_DATA_PRUNE`, in the table under [Variables this compose
+file needs](#variables-this-compose-file-needs), bounds the history. Every
+deploy run removes the images no container uses, which an n8n upgrade leaves
+behind. A backup refuses to write past the last gigabyte, which stays free for
+Postgres.
 
 ## Where each secret lives
 
@@ -1803,8 +1806,14 @@ behind. It fails in any of the following cases:
 - The dump is under 10 KiB.
 - The dump fails the gzip integrity check.
 - The dump contains no `CREATE TABLE`.
+- Writing the dump, or its encrypted copy, would leave less than `MIN_FREE_MB`
+  free on the disk, 1024 by default. Postgres shares that disk. The size of the
+  newest dump stands in for the next one, so the first dump on an empty
+  directory is checked against the headroom alone.
 
-It keeps 14 days of dumps on the box. To take one by hand, run:
+It keeps 14 days of dumps on the box. It deletes expired ones before it writes
+a new one, but never the newest, so backups that keep failing never leave the
+box with none. To take one by hand, run:
 
 ```bash
 ~/community/automation/infra/backup.sh
@@ -2530,7 +2539,8 @@ in this repository. Put the account credentials in the shared vault.
 | Backup log ends with `upload ... failed` | The upload key, the bucket name or its preferred project is wrong in `backup.env` | Check the settings in `~/.config/ose-backup/backup.env`. `AccessDenied` means the key's preferred project is not `ose-n8n-backups` |
 | `deploy.sh` reports `no workflow named … and it was not created` | The instance has a workflow no export names, usually one whose `name` changed in git and whose id is not in the map in `export-workflows.py` | Add its id to the map, give it the new name in the n8n UI, or archive it, as in [An export the instance does not have](#an-export-the-instance-does-not-have) |
 | The same workflow reports `updated` on every deploy run | It is being edited in the n8n UI, and each run puts the exported version back over the edit | Export the instance's version with `automation/scripts/export-workflows.py` and open a pull request for it |
-| Disk filling | Execution history unpruned | Check `EXECUTIONS_DATA_PRUNE=true` and `EXECUTIONS_DATA_MAX_AGE` |
+| A backup stops with `must stay free for Postgres` | The disk is nearly full. The backup refuses to write a dump, or its encrypted copy, that would leave less than `MIN_FREE_MB` (1024 by default) for Postgres. A dump already written stays on the box | Run `df -h / ; du -sh ~/backups ; docker system df`. Old n8n images go on the next deploy run. Local dumps are the next largest, and every one uploaded is also in the bucket |
+| Disk filling | Execution history unpruned, or old n8n images. Each deploy run removes every image no container uses | Check `EXECUTIONS_DATA_PRUNE=true` and `EXECUTIONS_DATA_MAX_AGE`, and `docker system df` |
 | A deploy or backup failed and no Slack alert arrived | `~/.slack-bot-token` is missing or readable by others, or the bot is not in `SLACK_CHANNEL` | Read `journalctl -u ose-alert@{UNIT}.service` |
 | Credentials all broken after a restore | `N8N_ENCRYPTION_KEY` differs from the one in use when the dump was taken | Restore the original key. There is no recovery without it |
 | `scw` or `tofu` fails with `API key is expired` | The Scaleway API key in `~/.config/scw/config.yaml` expired | Create a new key in the console under **IAM**, **API keys**, then run `scw init` |

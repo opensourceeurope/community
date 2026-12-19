@@ -31,6 +31,9 @@ case "$*" in
   *"caddy validate"*) exit "${STUB_CADDY_RC:-0}" ;;
   *"ps -q n8n"*) echo cid ;;
   inspect*) echo "${STUB_RUNNING_IMAGE:-n8n:1}" ;;
+  "image prune"*)
+    echo "Total reclaimed space: ${STUB_RECLAIMED:-0B}"
+    exit "${STUB_PRUNE_RC:-0}" ;;
 esac
 exit 0
 EOF
@@ -188,6 +191,8 @@ count() { grep -c -E -e "$1" "$STUB_LOG" || true; }
 ran() { [ "$(count "$1")" -gt 0 ] || fail "expected a call matching: $1"; }
 not_ran() { [ "$(count "$1")" -eq 0 ] || fail "expected no call matching: $1"; }
 exit_ok() { [ "$rc" -eq 0 ] || fail "expected exit 0, got $rc"; }
+out_has() { [ "$(grep -c -F -e "$1" "$WORK/out.log" || true)" -gt 0 ] || fail "expected output containing: $1"; }
+out_lacks() { [ "$(grep -c -F -e "$1" "$WORK/out.log" || true)" -eq 0 ] || fail "expected no output containing: $1"; }
 exit_failed() { [ "$rc" -ne 0 ] || fail "expected a non-zero exit"; }
 marker_is() {
   local want
@@ -227,6 +232,21 @@ not_ran 'config --quiet'
 not_ran ' up -d'
 not_ran '^sudo '
 ran '^sync '
+
+STUB_RECLAIMED="5.176GB" run "every run removes unused images and says what it freed"
+exit_ok
+ran '^docker image prune -af$'
+out_has 'removed unused Docker images, 5.176GB freed'
+
+run "nothing to remove says nothing"
+exit_ok
+out_lacks 'removed unused Docker images'
+
+STUB_PRUNE_RC=1 run "a failed image removal does not stop the deploy"
+exit_ok
+out_has 'removing unused Docker images failed'
+ran '^sync '
+marker_is HEAD
 
 change automation/infra/docker-compose.yml "services: {a: {}}"
 run "a compose change runs preflight then up -d"
@@ -274,12 +294,15 @@ change automation/infra/docker-compose.yml "services: {c: {}}"
 STUB_N8N_IMAGE=n8n:2 run "a new n8n image is backed up first"
 exit_ok
 before '^backup' "$UP_ALL"
+before 'image prune' '^backup'
+before 'image prune' "$UP_ALL"
 
 change automation/infra/docker-compose.yml "services: {d: {}}"
 previous=$(cat "$MARKER")
 STUB_N8N_IMAGE=n8n:2 STUB_BACKUP_RC=1 run "a failed backup leaves n8n alone"
 exit_failed
 not_ran ' up -d'
+ran 'image prune'
 [ "$(cat "$MARKER")" = "$previous" ] || fail "the marker moved"
 
 STUB_N8N_IMAGE=n8n:1 run "same image, no backup"
@@ -326,6 +349,7 @@ ran "-f .*/automation/infra/docker-compose.yml .*config --quiet"
 [ "$(cat "$MARKER")" = "$previous" ] || fail "the marker moved"
 [ "$(git -C "$WORK/box" rev-parse HEAD)" = "$head_before" ] || fail "the checkout moved"
 ran '^sync .*--dry-run'
+not_ran 'image prune'
 not_ran "^check $WORK/box/"
 ran '^check .*/automation/scripts/check-workflows.py .*/automation/n8n$'
 not_ran "^table $WORK/box/"
