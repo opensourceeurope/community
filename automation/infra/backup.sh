@@ -19,6 +19,12 @@ CONFIG="${BACKUP_CONFIG:-$HOME/.config/ose-backup/backup.env}"
 # Space left free for Postgres after a write. The dumps share its disk, and a
 # backup that fills that disk stops n8n.
 MIN_FREE_MB="${MIN_FREE_MB:-1024}"
+case "$MIN_FREE_MB" in
+  ''|*[!0-9]*) echo "ERROR: MIN_FREE_MB must be a whole number of MiB, not '$MIN_FREE_MB'" >&2; exit 1 ;;
+esac
+# find prints paths as DEST spells them, and the newest dump is spared by
+# comparing against such a path, so a trailing slash would spare nothing.
+DEST="${DEST%/}"
 
 mkdir -p "$DEST"
 # The log file keeps the history, and stdout still reaches the journal, so

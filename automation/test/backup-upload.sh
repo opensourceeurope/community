@@ -181,10 +181,15 @@ SEED=seed_expired STUB_FREE_KIB=oops run "an unreadable free space refuses and k
 [ "$(count '^docker ')" -eq 0 ] || fail "dumped without knowing the free space"
 [ -e "$DEST/n8n-2026-01-01T000000Z.sql.gz" ] || fail "the only dump was deleted"
 
-SEED=seed_two_expired MIN_FREE_MB=1 STUB_FREE_KIB=10 run "a failing backup keeps the newest expired dump"
+SEED=seed_two_expired DEST="$DEST/" MIN_FREE_MB=1 STUB_FREE_KIB=10 run "a failing backup keeps the newest expired dump"
 [ "$rc" -ne 0 ] || fail "expected a non-zero exit"
 [ ! -e "$DEST/n8n-2026-01-01T000000Z.sql.gz" ] || fail "the older expired dump is still there"
 [ -e "$DEST/n8n-2026-01-02T000000Z.sql.gz" ] || fail "the newest dump was deleted"
+
+MIN_FREE_MB=1g run "a MIN_FREE_MB that is not a number is refused"
+[ "$rc" -ne 0 ] || fail "expected a non-zero exit"
+[ "$(count '^docker ')" -eq 0 ] || fail "dumped with a broken MIN_FREE_MB"
+[ "$(grep -c 'whole number of MiB' "$WORK/out.log" || true)" -eq 1 ] || fail "the error does not say why"
 
 write_config
 MIN_FREE_MB=1 STUB_FREE_KIB=99999999 STUB_FREE_KIB_LATER=100 run "too little space to encrypt keeps the dump and fails"

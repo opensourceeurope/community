@@ -1808,7 +1808,8 @@ behind. It fails in any of the following cases:
 - The dump contains no `CREATE TABLE`.
 - Writing the dump, or its encrypted copy, would leave less than `MIN_FREE_MB`
   free on the disk, 1024 by default. Postgres shares that disk. The size of the
-  newest dump stands in for the next one.
+  newest dump stands in for the next one, so the first dump on an empty
+  directory is checked against the headroom alone.
 
 It keeps 14 days of dumps on the box. It deletes expired ones before it writes
 a new one, but never the newest, so backups that keep failing never leave the

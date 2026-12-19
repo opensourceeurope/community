@@ -295,6 +295,7 @@ STUB_N8N_IMAGE=n8n:2 run "a new n8n image is backed up first"
 exit_ok
 before '^backup' "$UP_ALL"
 before 'image prune' '^backup'
+before 'image prune' "$UP_ALL"
 
 change automation/infra/docker-compose.yml "services: {d: {}}"
 previous=$(cat "$MARKER")
