@@ -294,12 +294,14 @@ change automation/infra/docker-compose.yml "services: {c: {}}"
 STUB_N8N_IMAGE=n8n:2 run "a new n8n image is backed up first"
 exit_ok
 before '^backup' "$UP_ALL"
+before 'image prune' '^backup'
 
 change automation/infra/docker-compose.yml "services: {d: {}}"
 previous=$(cat "$MARKER")
 STUB_N8N_IMAGE=n8n:2 STUB_BACKUP_RC=1 run "a failed backup leaves n8n alone"
 exit_failed
 not_ran ' up -d'
+ran 'image prune'
 [ "$(cat "$MARKER")" = "$previous" ] || fail "the marker moved"
 
 STUB_N8N_IMAGE=n8n:1 run "same image, no backup"

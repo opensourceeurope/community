@@ -166,10 +166,25 @@ seed_expired() {
   seed_previous
   touch -t 202001010000 "$DEST/n8n-2026-01-01T000000Z.sql.gz"
 }
-SEED=seed_expired run "an expired dump is removed before the new one is written"
+seed_two_expired() {
+  seed_expired
+  head -c 2048 /dev/zero > "$DEST/n8n-2026-01-02T000000Z.sql.gz"
+  touch -t 202001020000 "$DEST/n8n-2026-01-02T000000Z.sql.gz"
+}
+SEED=seed_two_expired run "expired dumps but the newest go before the new one is written"
 [ "$rc" -eq 0 ] || fail "expected exit 0, got $rc"
-[ "$(dumps)" -eq 1 ] || fail "expected only the new dump"
-[ ! -e "$DEST/n8n-2026-01-01T000000Z.sql.gz" ] || fail "the expired dump is still there"
+[ "$(dumps)" -eq 2 ] || fail "expected the newest old dump and the new one"
+[ ! -e "$DEST/n8n-2026-01-01T000000Z.sql.gz" ] || fail "the older expired dump is still there"
+
+SEED=seed_expired STUB_FREE_KIB=oops run "an unreadable free space refuses and keeps the only dump"
+[ "$rc" -ne 0 ] || fail "expected a non-zero exit"
+[ "$(count '^docker ')" -eq 0 ] || fail "dumped without knowing the free space"
+[ -e "$DEST/n8n-2026-01-01T000000Z.sql.gz" ] || fail "the only dump was deleted"
+
+SEED=seed_two_expired MIN_FREE_MB=1 STUB_FREE_KIB=10 run "a failing backup keeps the newest expired dump"
+[ "$rc" -ne 0 ] || fail "expected a non-zero exit"
+[ ! -e "$DEST/n8n-2026-01-01T000000Z.sql.gz" ] || fail "the older expired dump is still there"
+[ -e "$DEST/n8n-2026-01-02T000000Z.sql.gz" ] || fail "the newest dump was deleted"
 
 write_config
 MIN_FREE_MB=1 STUB_FREE_KIB=99999999 STUB_FREE_KIB_LATER=100 run "too little space to encrypt keeps the dump and fails"

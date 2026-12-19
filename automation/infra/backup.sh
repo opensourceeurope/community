@@ -32,15 +32,16 @@ else
   echo "WARNING: $LOG is not writable, so this run is logged to the journal only. Fix: sudo chown $(id -un): $LOG" >&2
 fi
 
-# Expired dumps go before the new one is written, so their space counts.
-find "$DEST" -name 'n8n-*.sql.gz' -mtime +"$KEEP_DAYS" -delete
-
 free_kib() { df -Pk "$DEST" | awk 'NR == 2 { print $4 }'; }
 # room_for <KiB> <what>: stop unless writing that many KiB still leaves
 # MIN_FREE_MB free.
 room_for() {
   local free need
   free=$(free_kib)
+  # A df that answers nothing must not read as enough space.
+  case "$free" in
+    ''|*[!0-9]*) echo "ERROR: could not read the free space on $DEST" >&2; return 1 ;;
+  esac
   need=$(( $1 + MIN_FREE_MB * 1024 ))
   if [ "$free" -lt "$need" ]; then
     echo "ERROR: $2 needs about $(( $1 / 1024 )) MiB and ${MIN_FREE_MB} MiB must stay free for Postgres, but only $(( free / 1024 )) MiB is free on $DEST. See what takes the space with: df -h / ; du -sh $DEST ; docker system df" >&2
@@ -58,6 +59,11 @@ LAST_KIB=0
 if [ -n "$LAST" ]; then
   LAST_KIB=$(( $(stat -c %s "$LAST" 2>/dev/null || stat -f %z "$LAST") / 1024 ))
 fi
+# Expired dumps go before the new one is written, so their space counts. The
+# newest dump always stays, so backups that keep failing never leave the box
+# with none.
+find "$DEST" -name 'n8n-*.sql.gz' -mtime +"$KEEP_DAYS" ! -path "$LAST" -delete
+
 room_for "$LAST_KIB" "the dump" || exit 1
 
 STAMP=$(date -u +%Y-%m-%dT%H%M%SZ)

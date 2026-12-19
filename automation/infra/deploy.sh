@@ -339,6 +339,19 @@ if [ "$dry_run" = true ]; then
     say "no infra changes"
   fi
 else
+  # Each n8n upgrade leaves the previous image behind, about 1.7 GB, on a disk
+  # that cannot grow. Only images no container uses go, so whatever runs stays.
+  # Every run does this, so space freed by a merge does not wait for a change.
+  # It comes before the backup, which refuses to run on a nearly full disk and
+  # would otherwise block the upgrade that frees it, run after run.
+  if ! prune_out=$(docker image prune -af 2>&1); then
+    echo "WARNING: removing unused Docker images failed, and the deploy goes on: $prune_out" >&2
+  else
+    reclaimed=$(printf '%s\n' "$prune_out" | sed -n 's/^Total reclaimed space: //p')
+    if [ -n "$reclaimed" ] && [ "$reclaimed" != "0B" ]; then
+      say "removed unused Docker images, $reclaimed freed"
+    fi
+  fi
   if [ "$n8n_upgrade" = true ]; then
     say "backing up before the n8n image changes"
     "$BACKUP" || die "the backup failed, so the n8n image was not changed"
@@ -383,15 +396,6 @@ else
       sudo install -m 644 "$src/apt/$a" "$APT_CONF_DIR/$a"
       say "installed apt setting $a"
     done
-  fi
-  # Each n8n upgrade leaves the previous image behind, about 1.7 GB, on a disk
-  # that cannot grow. Only images no container uses go, so whatever runs stays.
-  # Every run does this, not only an upgrade, because the run that brings a
-  # new deploy.sh still executes the old one.
-  if ! reclaimed=$(docker image prune -af 2>&1 | sed -n 's/^Total reclaimed space: //p'); then
-    echo "WARNING: removing unused Docker images failed. The deploy goes on" >&2
-  elif [ -n "$reclaimed" ] && [ "$reclaimed" != "0B" ]; then
-    say "removed unused Docker images, $reclaimed freed"
   fi
   mkdir -p "$STATE_DIR"
   echo "$target" > "$MARKER"

@@ -1810,8 +1810,9 @@ behind. It fails in any of the following cases:
   free on the disk, 1024 by default. Postgres shares that disk. The size of the
   newest dump stands in for the next one.
 
-It keeps 14 days of dumps on the box, and deletes expired ones before it writes
-a new one. To take one by hand, run:
+It keeps 14 days of dumps on the box. It deletes expired ones before it writes
+a new one, but never the newest, so backups that keep failing never leave the
+box with none. To take one by hand, run:
 
 ```bash
 ~/community/automation/infra/backup.sh
