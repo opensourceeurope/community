@@ -49,7 +49,20 @@ for a in "$@"; do
 done
 exit "${STUB_CURL_RC:-0}"
 EOF
-chmod +x "$BIN/docker" "$BIN/age" "$BIN/curl"
+# Free space on the backup disk, in KiB. The first call answers
+# STUB_FREE_KIB, every later one STUB_FREE_KIB_LATER, so a case can run out
+# between the dump and its encrypted copy.
+cat > "$BIN/df" <<'EOF'
+#!/usr/bin/env bash
+echo "df $*" >> "$STUB_LOG"
+n=$(cat "$STUB_LOG.df" 2>/dev/null || echo 0)
+echo $((n + 1)) > "$STUB_LOG.df"
+free=${STUB_FREE_KIB:-99999999}
+[ "$n" -eq 0 ] || free=${STUB_FREE_KIB_LATER:-$free}
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/vda1 19000000 1000 $free 1% /"
+EOF
+chmod +x "$BIN/docker" "$BIN/age" "$BIN/curl" "$BIN/df"
 
 SECRET="scw-secret-5678"
 export PATH="$BIN:$PATH" INFRA_DIR="$WORK/infra" DEST="$WORK/backups" \
@@ -70,7 +83,9 @@ rc=0
 run() {
   case_name="$1"; shift
   : > "$STUB_LOG"
+  rm -f "$STUB_LOG.df"
   rm -rf "$DEST"
+  [ -z "${SEED:-}" ] || "$SEED"
   rc=0
   "$BACKUP" > "$WORK/out.log" 2>&1 || rc=$?
 }
@@ -130,6 +145,40 @@ rc=0; "$BACKUP" > "$WORK/out.log" 2>&1 || rc=$?
 [ "$(grep -c 'not writable' "$WORK/out.log" || true)" -gt 0 ] || fail "no warning about the unwritable log"
 [ "$(grep -c -E ' ok .*tables' "$WORK/out.log" || true)" -gt 0 ] || fail "the ok line did not reach the output"
 chmod 644 "$DEST/backup.log"
+
+# A previous dump of 2 MiB, and a disk with less free than that plus the
+# headroom: the run stops before pg_dump and writes nothing.
+seed_previous() {
+  mkdir -p "$DEST"
+  head -c 2097152 /dev/zero > "$DEST/n8n-2026-01-01T000000Z.sql.gz"
+}
+SEED=seed_previous MIN_FREE_MB=1 STUB_FREE_KIB=2500 run "too little space for the dump stops before it"
+[ "$rc" -ne 0 ] || fail "expected a non-zero exit"
+[ "$(count '^docker ')" -eq 0 ] || fail "dumped with no room for it"
+[ "$(dumps)" -eq 1 ] || fail "expected only the previous dump"
+[ "$(grep -c 'must stay free for Postgres' "$WORK/out.log" || true)" -eq 1 ] || fail "the error does not say why"
+
+SEED=seed_previous MIN_FREE_MB=1 STUB_FREE_KIB=4000 run "enough space for the dump goes ahead"
+[ "$rc" -eq 0 ] || fail "expected exit 0, got $rc"
+[ "$(dumps)" -eq 2 ] || fail "expected the previous dump and a new one"
+
+seed_expired() {
+  seed_previous
+  touch -t 202001010000 "$DEST/n8n-2026-01-01T000000Z.sql.gz"
+}
+SEED=seed_expired run "an expired dump is removed before the new one is written"
+[ "$rc" -eq 0 ] || fail "expected exit 0, got $rc"
+[ "$(dumps)" -eq 1 ] || fail "expected only the new dump"
+[ ! -e "$DEST/n8n-2026-01-01T000000Z.sql.gz" ] || fail "the expired dump is still there"
+
+write_config
+MIN_FREE_MB=1 STUB_FREE_KIB=99999999 STUB_FREE_KIB_LATER=100 run "too little space to encrypt keeps the dump and fails"
+[ "$rc" -ne 0 ] || fail "expected a non-zero exit"
+[ "$(count '^(age|curl) ')" -eq 0 ] || fail "encrypted or uploaded with no room"
+[ "$(dumps)" -eq 1 ] || fail "the local dump is gone"
+[ "$(sealed)" -eq 0 ] || fail "an encrypted copy was left behind"
+[ "$(grep -c 'no copy left this box' "$WORK/out.log" || true)" -eq 1 ] || fail "the error does not say the copy stayed"
+rm -f "$WORK/backup.env"
 
 finished=true
 if [ "$failures" -gt 0 ]; then
