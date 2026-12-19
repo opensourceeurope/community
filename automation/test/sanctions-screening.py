@@ -155,9 +155,20 @@ def no_match(status=200):
 MATCH = {"id": "NK-abc123", "caption": "<!channel> Listed Person", "match": True, "score": 0.873,
          "datasets": ["eu_fsf", "us_ofac_sdn"],
          "properties": {"name": ["<!CHANNEL> LISTED PERSÖN", "Anders Mårtin MÜLLER", "Anders Martin Muller"],
-                        "alias": ["<https://evil.example|Alias One>", " "],
+                        "alias": ["<https://evil.test|Alias One>", " "],
                         "birthDate": ["1972-02-15", "1971", "1972-02-15"],
                         "birthPlace": ["Exampletown", "Elsewhere"]}}
+
+
+# More listed names than the reply keeps: the one sharing words with the query comes
+# first, written another way (Ł as L, upper case), and odd values are dropped or cut.
+RANKED = {"id": "NK-ranked", "caption": "Zed Caption", "match": True, "score": 0.8, "datasets": [],
+          "properties": {"name": ["Zed One", "Zed Two", "Zed Three", "Zed Four", "Zed Five", "Zed Six",
+                                  "ANNA LUCJA Exampel"],
+                         "alias": [42, "Line\nBreak"], "birthDate": ["1982", "1980", "1981"]}}
+ODD = {"id": "NK-odd", "caption": "", "match": True, "score": 0.75, "datasets": [],
+       "properties": {"name": "Not An Array", "alias": ["y" * 100, None], "birthPlace": ["  Some\nTown "]}}
+BARE = {"id": "NK-bare", "caption": "Bare", "match": True, "score": 0.7, "datasets": [], "properties": None}
 
 
 def screen_steps(the_row, answer, names=None, fetched=None):
@@ -210,7 +221,7 @@ def check_match(execution):
     assert json.loads(one["sanctions_matches"]) == [{"admin": "anna-example", "entity_id": "NK-abc123",
                                                       "caption": "<!channel> Listed Person",
                                                       "also_listed_as": ["Anders Mårtin MÜLLER",
-                                                                         "<https://evil.example|Alias One>"],
+                                                                         "<https://evil.test|Alias One>"],
                                                       "born": "born 1971 or 1972-02-15 in Exampletown",
                                                       "datasets": ["eu_fsf", "us_ofac_sdn"], "score": 0.87}], one
     replies = output(execution, "Render sanctions thread reply")
@@ -218,13 +229,41 @@ def check_match(execution):
     text = replies[0]["text"]
     assert "<!channel>" not in text and "&lt;!channel&gt;" in text, text
     assert "https://www.opensanctions.org/entities/NK-abc123/" in text, text
-    assert ("also listed as *Anders Mårtin MÜLLER*, *&lt;https://evil.example|Alias One&gt;*, "
+    assert ("also listed as *Anders Mårtin MÜLLER*, *&lt;https://evil.test|Alias One&gt;*, "
             "born 1971 or 1972-02-15 in Exampletown, score 0.87.") in text, text
     assert "<https://evil.example" not in text, text
     assert ANNA_LEGAL not in text, "a legal name reached Slack"
-    buttons = replies[0]["blocks"][1]["elements"]
+    buttons = replies[0]["blocks"][-1]["elements"]
     assert buttons == [{"type": "button", "text": {"type": "plain_text", "text": "Not the same person"},
                         "action_id": "ose_sanctions_clear", "value": "sample-collective"}], buttons
+
+
+def check_listing_details(execution):
+    one = read(execution)[0]
+    got = {m["entity_id"]: (m["also_listed_as"], m["born"]) for m in json.loads(one["sanctions_matches"])}
+    assert got["NK-ranked"] == (["ANNA LUCJA Exampel", "Zed One", "Zed Two", "Zed Three", "Zed Four"],
+                                "born 1980 or 1981 (and 1 more date)"), got
+    assert got["NK-odd"] == (["y" * 79 + "…"], "born in Some Town"), got
+    assert got["NK-bare"] == ([], ""), got
+    assert ANNA_LEGAL not in json.dumps(one), "a legal name left the reader"
+
+
+def many_matches():
+    long = "Q" * 80
+    return [{"admin": admin, "entity_id": f"NK-{admin}-{n}", "caption": long, "score": 0.8, "datasets": [],
+             "also_listed_as": [f"{long[:-1]}{k}" for k in range(5)], "born": "born " + "1" * 75}
+            for admin in ("anna-example", "example-org") for n in range(5)]
+
+
+def check_long_reply(execution):
+    reply = output(execution, "Render sanctions thread reply")[0]
+    sections = [b for b in reply["blocks"] if b["type"] == "section"]
+    assert len(sections) > 1 and all(len(b["text"]["text"]) <= 3000 for b in sections), \
+        [len(b["text"]["text"]) for b in sections]
+    shown = "\n".join(b["text"]["text"] for b in sections)
+    for m in many_matches():
+        assert f"/entities/{m['entity_id']}/" in shown, m["entity_id"]
+    assert reply["blocks"][-1]["type"] == "actions", reply["blocks"][-1]
 
 
 def check_failed(reason_part, refused=False):
@@ -311,6 +350,11 @@ CASES = [
     {"case": "a match is a possible match, escaped, with the button",
      "steps": screen_steps(row(), {"responses": {"q0": {"status": 200, "results": [MATCH]}, "q1": no_match()}})
      + [("node", EXPORT, "Render sanctions thread reply")], "check": check_match},
+    {"case": "a match lists the closest other names and the birth, and odd values are tamed",
+     "steps": screen_steps(row(), {"responses": {"q0": {"status": 200, "results": [RANKED, ODD, BARE]},
+                                                 "q1": no_match()}}), "check": check_listing_details},
+    {"case": "a reply too long for one Slack section splits into several",
+     "steps": render_steps(many_matches(), []), "check": check_long_reply},
     {"case": "an answer missing one admin fails",
      "steps": screen_steps(row(), {"responses": {"q0": no_match()}}), "check": check_failed("no result")},
     {"case": "one admin answered with an error fails",
