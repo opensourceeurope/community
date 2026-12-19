@@ -149,8 +149,15 @@ def no_match(status=200):
                                            "datasets": ["eu_fsf"]}]}
 
 
+# The caption is one of the entry's names, and often not the one that matched, so the
+# reply lists the others: the caption again in other case and accents drops out, a
+# repeated name in another spelling counts once, and an alias is escaped like the caption.
 MATCH = {"id": "NK-abc123", "caption": "<!channel> Listed Person", "match": True, "score": 0.873,
-         "datasets": ["eu_fsf", "us_ofac_sdn"]}
+         "datasets": ["eu_fsf", "us_ofac_sdn"],
+         "properties": {"name": ["<!CHANNEL> LISTED PERSÖN", "Anders Mårtin MÜLLER", "Anders Martin Muller"],
+                        "alias": ["<https://evil.example|Alias One>", " "],
+                        "birthDate": ["1972-02-15", "1971", "1972-02-15"],
+                        "birthPlace": ["Exampletown", "Elsewhere"]}}
 
 
 def screen_steps(the_row, answer, names=None, fetched=None):
@@ -202,12 +209,18 @@ def check_match(execution):
     assert one["sanctions_check"] == "possible_match" and one["action"] == "possible_match", one
     assert json.loads(one["sanctions_matches"]) == [{"admin": "anna-example", "entity_id": "NK-abc123",
                                                       "caption": "<!channel> Listed Person",
+                                                      "also_listed_as": ["Anders Mårtin MÜLLER",
+                                                                         "<https://evil.example|Alias One>"],
+                                                      "born": "born 1971 or 1972-02-15 in Exampletown",
                                                       "datasets": ["eu_fsf", "us_ofac_sdn"], "score": 0.87}], one
     replies = output(execution, "Render sanctions thread reply")
     assert len(replies) == 1, replies
     text = replies[0]["text"]
     assert "<!channel>" not in text and "&lt;!channel&gt;" in text, text
     assert "https://www.opensanctions.org/entities/NK-abc123/" in text, text
+    assert ("also listed as *Anders Mårtin MÜLLER*, *&lt;https://evil.example|Alias One&gt;*, "
+            "born 1971 or 1972-02-15 in Exampletown, score 0.87.") in text, text
+    assert "<https://evil.example" not in text, text
     assert ANNA_LEGAL not in text, "a legal name reached Slack"
     buttons = replies[0]["blocks"][1]["elements"]
     assert buttons == [{"type": "button", "text": {"type": "plain_text", "text": "Not the same person"},
@@ -281,6 +294,8 @@ def check_real_answer(execution):
     assert one["sanctions_check"] == "possible_match" and one["action"] == "possible_match", one
     matches = json.loads(one["sanctions_matches"])
     assert [(m["admin"], m["entity_id"]) for m in matches] == [("anna-example", "Q7747")], matches
+    # An answer without properties still reads, with nothing more to show.
+    assert matches[0]["also_listed_as"] == [] and matches[0]["born"] == "", matches
 
 
 CASES = [
