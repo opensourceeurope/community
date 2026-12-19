@@ -1806,8 +1806,12 @@ behind. It fails in any of the following cases:
 - The dump is under 10 KiB.
 - The dump fails the gzip integrity check.
 - The dump contains no `CREATE TABLE`.
+- Writing the dump, or its encrypted copy, would leave less than `MIN_FREE_MB`
+  free on the disk, 1024 by default. Postgres shares that disk. The size of the
+  newest dump stands in for the next one.
 
-It keeps 14 days of dumps on the box. To take one by hand, run:
+It keeps 14 days of dumps on the box, and deletes expired ones before it writes
+a new one. To take one by hand, run:
 
 ```bash
 ~/community/automation/infra/backup.sh
