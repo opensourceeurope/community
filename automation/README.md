@@ -749,6 +749,11 @@ person.
   page shows yet, a source that looks misread because it names far fewer
   countries than before, and a new FATF plenary that
   neither has caught up with within a month.
+- **Every report ends with what was read**: each source, its date, and how many
+  countries the check recognised in it, or that it could not be used. It is in the run summary
+  even when nothing differs. An Internet Archive copy that does not exist yet
+  is shown there and is not a difference, because that is usual for a few days
+  after a FATF plenary.
 - The workflow closes the pull request and the issue itself once nothing
   differs.
 - The Slack message warns reviewers when the list has not been reviewed for 120

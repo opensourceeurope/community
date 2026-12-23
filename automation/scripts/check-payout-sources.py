@@ -36,6 +36,10 @@ Everything else stays in one open issue for a person to fix.
   wrong in both directions.
 - reviewed_at older than STALE_DAYS.
 
+The report ends with what was read: each source, its date, and how many countries
+of countries.json it named. A source that could not be read, or that the Internet Archive has no
+copy of, has a row too, so "Nothing differs" never hides one that was skipped.
+
 The model reads public web pages and nothing about applicants. AI_BASE_URL and
 AI_MODEL default to the pipeline's.
 """
@@ -321,8 +325,28 @@ def as_date(value) -> dt.date | None:
         return None
 
 
+def count(codes) -> str:
+    """How many countries of countries.json a source names. A name it does not know is not counted."""
+    return f"{len(codes)} {'country' if len(codes) == 1 else 'countries'} recognised"
+
+
+def reads_table(reads: list) -> list[str]:
+    """What the check read, as the lines of a Markdown table."""
+    return ["## What was read", "", "| Source | Its date | Result |", "| --- | --- | --- |"] + [
+        f"| [{source}]({link}) | {date or 'none given'} | {result} |" for source, link, date, result in reads]
+
+
 class Findings(list):
-    """Each finding is (text, fix). fix is None, or (method, kwargs, source) for Editor."""
+    """Each finding is (text, fix). fix is None, or (method, kwargs, source) for Editor.
+
+    reads holds a (source, link, date, result) row for each source the check went to."""
+
+    def __init__(self):
+        super().__init__()
+        self.reads = []
+
+    def read(self, source, link, date, result):
+        self.reads.append((source, link, str(date or ""), result))
 
     def append(self, text, fix=None):  # noqa: D102 - list.append with a fix
         super().append((text, fix))
@@ -356,6 +380,7 @@ def check(doc, today: dt.date) -> Findings:
         ours = {code for code, entry in countries.items()
                 if ((entry.get("routes") or {}).get("wise") or {}).get("source") == "wise-unsupported"}
         misread(theirs, ours, "Wise's page")
+        findings.read("Wise, unsupported countries", url, None, count(theirs))
         for code in sorted(theirs - ours):
             findings.append(f"Wise no longer serves **{names.get(code, code)}**, and the YAML does not say so. [Wise]({url})",
                             ("set_wise_blocked", {"code": code, "name": names.get(code, code), "present": True},
@@ -367,6 +392,7 @@ def check(doc, today: dt.date) -> Findings:
                              "wise-unsupported"))
     except (OSError, ValueError, urllib.error.URLError) as exc:
         findings.append(f"Could not read Wise's unsupported countries ({md(exc)}). [Wise]({url})")
+        findings.read("Wise, unsupported countries", url, None, "**not usable**, see above")
 
     # Other Wise pages the YAML cites.
     has_key = bool(os.environ.get("AI_API_KEY"))
@@ -376,14 +402,20 @@ def check(doc, today: dt.date) -> Findings:
             if not source.startswith("https://wise.com/") or not route.get("note"):
                 continue
             label = f"{names.get(code, code)}, {route_name}"
+            page_read = f"Wise page for {label}"
             if not has_key:
+                findings.read(page_read, source, None, "**not checked**, see above")
                 findings.append(f"{label}: not checked, because AI_API_KEY is not set. [page]({source})")
                 continue
             try:
                 answer = ask_model(route["note"], wise_page(source))
             except (OSError, ValueError, KeyError, urllib.error.URLError) as exc:
                 findings.append(f"{label}: could not check the page ({md(exc)}). [page]({source})")
+                findings.read(page_read, source, None, "**not checked**, see above")
                 continue
+            findings.read(page_read, source, None,
+                          {"yes": "still supports our note", "no": "**no longer supports our note**, see above",
+                           "unclear": "**unclear**, see above"}[answer["supported"]])
             if answer["supported"] == "no":
                 findings.append(f"{label}: the page no longer supports \"{route['note']}\". "
                                 f"It says: \"{md(answer['quote'], 400)}\" [page]({source})")
@@ -404,6 +436,7 @@ def check(doc, today: dt.date) -> Findings:
                 findings.append(f"The EU list names **{md(name)}**, which matches no country in countries.json.")
         ours = {code for code, entry in countries.items() if "eu-high-risk" in (entry.get("risk_lists") or [])}
         misread(theirs, ours, "The EU list")
+        findings.read(f"EU high-risk list, {celex}", eu_url, f"{celex[-8:-4]}-{celex[-4:-2]}-{celex[-2:]}", count(theirs))
         for code in sorted(theirs - ours):
             findings.append(f"The EU list ({celex}) has **{names.get(code, code)}**, the YAML does not. [EU]({eu_url})",
                             ("set_risk", {"code": code, "name": names.get(code, code), "tag": "eu-high-risk",
@@ -415,6 +448,7 @@ def check(doc, today: dt.date) -> Findings:
                                           "present": False}, "eu-high-risk"))
     except (OSError, ValueError, KeyError, urllib.error.URLError) as exc:
         findings.append(f"Could not read the EU list ({md(exc)}). [EU]({eu_url})")
+        findings.read("EU high-risk list", eu_url, None, "**not usable**, see above")
 
     # FATF: its own pages as the Internet Archive saved them, and HM Treasury's notice.
     plenary = max(dt.date(year, month, 28) for year in (today.year, today.year - 1)
@@ -424,6 +458,8 @@ def check(doc, today: dt.date) -> Findings:
         notice = fatf_notice()
     except (OSError, ValueError, KeyError, urllib.error.URLError) as exc:
         findings.append(f"Could not read HM Treasury's notice of the FATF lists ({md(exc)}).")
+        findings.read("HM Treasury's notice of the FATF lists", "https://www.gov.uk/search/all?" + urllib.parse.urlencode(
+            {"keywords": NOTICE_TITLE}), None, "**not usable**, see above")
     used = []
 
     def only(codes):
@@ -447,14 +483,18 @@ def check(doc, today: dt.date) -> Findings:
         whens = [plenary] + ([notice[1]] if notice else [])
         for when in dict.fromkeys((w.year, w.month) for w in whens):
             page = FATF_PAGE.format(FATF_SLUG[tag], dt.date(when[0], when[1], 1).strftime("%B").lower(), when[0])
+            archived = f"FATF {kind} list of {when[0]}-{when[1]:02}, Internet Archive's copy"
             try:
                 copy = fatf_archived(page)
                 if not copy:
+                    # Usual for a few days after a plenary, so it is shown but is no finding.
+                    findings.read(archived, page, None, "**no copy saved**")
                     continue
                 date, listed = fatf_page_lists(copy[1])
             except (OSError, ValueError, KeyError, urllib.error.URLError) as exc:
                 findings.append(f"Could not read the Internet Archive's copy of the FATF {kind} list "
                                 f"({md(exc)}). [FATF]({page})")
+                findings.read(archived, page, None, "**not usable**, see above")
                 break
             # Headings that are not a country, such as the section titles, map to nothing.
             codes = {code for code in (code_for(name, by_name) for name in listed) if code}
@@ -463,6 +503,7 @@ def check(doc, today: dt.date) -> Findings:
             else:
                 findings.append(f"The Internet Archive's copy of the FATF {kind} list names no country, so "
                                 f"the page is laid out differently now. [copy]({copy[0]})")
+                findings.read(archived, copy[0], date, "**not usable**, see above")
             break
         ours = {code for code, entry in countries.items() if tag in (entry.get("risk_lists") or [])}
         readable = []
@@ -470,8 +511,11 @@ def check(doc, today: dt.date) -> Findings:
             try:
                 misread(read[3], ours, f"The FATF {kind} list in {read[0]}")
                 readable.append(read)
+                result = count(read[3])
             except ValueError as exc:
                 findings.append(f"{md(exc, 300)}. [link]({read[1]})")
+                result = "**not usable**, see above"
+            findings.read(f"FATF {kind} list, {read[0]}", read[1], read[2], result)
         if not readable:
             findings.append(f"No source of the FATF {kind} list could be read. Read the FATF's own page in a "
                             f"browser: [FATF]({sources[tag]['url']})")
@@ -577,6 +621,7 @@ def main() -> int:
              "Fix what is listed here in a pull request on the YAML. The check closes this issue once "
              "nothing differs.", ""]
     lines += [f"- [ ] {text}" for text in left] or ["Nothing differs."]
+    lines += [""] + reads_table(findings.reads)
     report = "\n".join(lines) + "\n"
     print(report)
     if fixed:
