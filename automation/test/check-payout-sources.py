@@ -194,9 +194,18 @@ expect("a source moves its date and link, and keeps its note",
        (True, "https://www.fatf-gafi.org/x.html", TODAY, True))
 
 # The whole check, on sources that agree with the committed list, then with one missing.
+import contextlib  # noqa: E402
+import io  # noqa: E402
 import os  # noqa: E402
+import tempfile  # noqa: E402
 
 doc = mod.load_yaml()
+# The stubs give the lists of October 2026, whichever plenary the committed list follows by now.
+for tag, slug in mod.FATF_SLUG.items():
+    doc["sources"][tag]["url"] = mod.WAYBACK_LATEST + mod.FATF_PAGE.format(slug, "october", 2026)
+doc["reviewed_at"] = dt.date(2026, 12, 15)
+guides = sum(1 for entry in doc["countries"].values() for route in (entry.get("routes") or {}).values()
+             if (route.get("source") or "").startswith("https://wise.com/") and route.get("note"))
 
 
 def tagged(tag):
@@ -209,7 +218,7 @@ def fatf_copy(page):
                   + "<h3>Related materials</h3>")
 
 
-def run(**stubs):
+def run(call=lambda: mod.check(doc, dt.date(2026, 12, 21)), **stubs):
     unsupported = [names[code] for code, entry in doc["countries"].items() if code != "UA-OCCUPIED"
                    and ((entry.get("routes") or {}).get("wise") or {}).get("source") == "wise-unsupported"]
     defaults = {
@@ -220,6 +229,7 @@ def run(**stubs):
         "fatf_notice": lambda: ("https://www.gov.uk/n", dt.date(2026, 10, 30),
                                 {"grey": tagged("fatf-monitoring"), "black": tagged("fatf-call-for-action")}),
         "fatf_archived": fatf_copy,
+        "load_yaml": lambda: doc,
     }
     kept = {name: getattr(mod, name) for name in defaults}
     key = os.environ.get("AI_API_KEY")
@@ -227,7 +237,7 @@ def run(**stubs):
     try:
         for name, stub in {**defaults, **stubs}.items():
             setattr(mod, name, stub)
-        return mod.check(doc, dt.date(2026, 12, 21))
+        return call()
     finally:
         for name, value in kept.items():
             setattr(mod, name, value)
@@ -250,7 +260,7 @@ expect("sources that agree give no finding", list(found), [])
 expect("each source read has a row with its count", [row[3] for row in found.reads],
        [mod.count([c for c in doc["countries"].values()
                    if ((c.get("routes") or {}).get("wise") or {}).get("source") == "wise-unsupported"]),
-        "still supports our note", "still supports our note", mod.count(tagged("eu-high-risk")),
+        *["still supports our note"] * guides, mod.count(tagged("eu-high-risk")),
         mod.count(tagged("fatf-monitoring")), mod.count(tagged("fatf-monitoring")),
         mod.count(tagged("fatf-call-for-action")), mod.count(tagged("fatf-call-for-action"))])
 expect("the EU row gives the date of the version read", [r[2] for r in found.reads if "EU" in r[0]], ["2026-01-29"])
@@ -258,14 +268,39 @@ table = mod.reads_table(found.reads)
 expect("every row of the table has its three cells", {line.count("|") for line in table[2:]}, {4})
 found = run(fatf_archived=lambda page: None)
 expect("a FATF page the archive has no copy of is shown, and is no finding",
-       (list(found), results(found, "Internet Archive")), ([], ["**no copy saved**"] * 2))
-for stub, part, rows in (("wise_page", "Wise", 3), ("ask_model", "Wise page", 2), ("eu_latest", "EU", 1),
-                         ("fatf_notice", "HM Treasury", 1), ("fatf_archived", "Internet Archive", 2)):
+       (list(found), results(found, "Internet Archive's copy")), ([], ["**no copy saved**"] * 2))
+for stub, part, rows in (("wise_page", "Wise", 1 + guides), ("ask_model", "Wise page", guides), ("eu_latest", "EU", 1),
+                         ("fatf_notice", "HM Treasury", 1), ("fatf_archived", "Internet Archive's copy", 2)):
     found = run(**{stub: refuse})
     bad = [result for result in results(found, part) if result.endswith("see above")]
     expect(f"a failing {stub} is a finding and has its rows", (len(found) >= rows, len(bad)), (True, rows))
 found = run(eu_latest=lambda: ("02016R1675-20260129", "ANNEX No High-risk third country 1 Iran"))
 expect("a misread list has one row, and it says so", results(found, "EU"), ["**not usable**, see above"])
+found = run(fatf_notice=lambda: ("https://www.gov.uk/n", dt.date(2026, 10, 30), {"grey": ["Angola"], "black": ["Iran"]}))
+expect("a misread notice is not shown as read", results(found, "HM Treasury"), ["**not usable**, see above"] * 2)
+for label, body in (("too few countries", "<h3>Iran</h3>"), ("no country", "")):
+    found = run(fatf_archived=lambda page: (page, f"<title>List - 30 October 2026</title>{body}<h3>Related materials</h3>"))
+    expect(f"an archived page naming {label} is not shown as read", results(found, "archived"
+           if body else "Internet Archive's copy"), ["**not usable**, see above"] * 2)
+
+
+def written_report():
+    """The report main() writes to --out, with nothing printed or handed to a workflow."""
+    argv, output = sys.argv, os.environ.pop("GITHUB_OUTPUT", None)
+    with tempfile.TemporaryDirectory() as folder:
+        sys.argv = ["check-payout-sources.py", "--out", f"{folder}/report.md"]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                mod.main()
+            return pathlib.Path(folder, "report.md").read_text(encoding="utf-8")
+        finally:
+            sys.argv = argv
+            if output is not None:
+                os.environ["GITHUB_OUTPUT"] = output
+
+
+report = run(call=written_report)
+expect("the written report ends with the table", report.rstrip().split("\n")[-len(table):][:4], table[:4])
 
 if failures:
     print(f"{failures} case(s) failed")

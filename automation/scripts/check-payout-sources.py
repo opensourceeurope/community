@@ -37,7 +37,7 @@ Everything else stays in one open issue for a person to fix.
 - reviewed_at older than STALE_DAYS.
 
 The report ends with what was read: each source, its date, and how many countries
-it named. A source that could not be read, or that the Internet Archive has no
+of countries.json it named. A source that could not be read, or that the Internet Archive has no
 copy of, has a row too, so "Nothing differs" never hides one that was skipped.
 
 The model reads public web pages and nothing about applicants. AI_BASE_URL and
@@ -326,7 +326,8 @@ def as_date(value) -> dt.date | None:
 
 
 def count(codes) -> str:
-    return "1 country" if len(codes) == 1 else f"{len(codes)} countries"
+    """How many countries of countries.json a source names. A name it does not know is not counted."""
+    return f"{len(codes)} {'country' if len(codes) == 1 else 'countries'} recognised"
 
 
 def reads_table(reads: list) -> list[str]:
@@ -434,9 +435,8 @@ def check(doc, today: dt.date) -> Findings:
             else:
                 findings.append(f"The EU list names **{md(name)}**, which matches no country in countries.json.")
         ours = {code for code, entry in countries.items() if "eu-high-risk" in (entry.get("risk_lists") or [])}
-        in_force = dt.datetime.strptime(celex[-8:], "%Y%m%d").date()
         misread(theirs, ours, "The EU list")
-        findings.read(f"EU high-risk list, {celex}", eu_url, in_force, count(theirs))
+        findings.read(f"EU high-risk list, {celex}", eu_url, f"{celex[-8:-4]}-{celex[-4:-2]}-{celex[-2:]}", count(theirs))
         for code in sorted(theirs - ours):
             findings.append(f"The EU list ({celex}) has **{names.get(code, code)}**, the YAML does not. [EU]({eu_url})",
                             ("set_risk", {"code": code, "name": names.get(code, code), "tag": "eu-high-risk",
@@ -478,7 +478,6 @@ def check(doc, today: dt.date) -> Findings:
                     findings.append(f"The FATF {kind} list in HM Treasury's notice names **{md(name)}**, which "
                                     f"matches no country in countries.json. [notice]({notice_url})")
             sources_read.append(("HM Treasury's notice", notice_url, published, codes))
-            findings.read(f"FATF {kind} list, HM Treasury's notice", notice_url, published, count(codes))
         # The latest plenary's page first, then the one the notice repeats, as the archive
         # may not have saved the newest yet.
         whens = [plenary] + ([notice[1]] if notice else [])
@@ -499,12 +498,12 @@ def check(doc, today: dt.date) -> Findings:
                 break
             # Headings that are not a country, such as the section titles, map to nothing.
             codes = {code for code in (code_for(name, by_name) for name in listed) if code}
-            findings.read(archived, copy[0], date, count(codes))
             if codes:
                 sources_read.append(("the FATF's page, as archived", copy[0], date, codes))
             else:
                 findings.append(f"The Internet Archive's copy of the FATF {kind} list names no country, so "
                                 f"the page is laid out differently now. [copy]({copy[0]})")
+                findings.read(archived, copy[0], date, "**not usable**, see above")
             break
         ours = {code for code, entry in countries.items() if tag in (entry.get("risk_lists") or [])}
         readable = []
@@ -512,8 +511,11 @@ def check(doc, today: dt.date) -> Findings:
             try:
                 misread(read[3], ours, f"The FATF {kind} list in {read[0]}")
                 readable.append(read)
+                result = count(read[3])
             except ValueError as exc:
                 findings.append(f"{md(exc, 300)}. [link]({read[1]})")
+                result = "**not usable**, see above"
+            findings.read(f"FATF {kind} list, {read[0]}", read[1], read[2], result)
         if not readable:
             findings.append(f"No source of the FATF {kind} list could be read. Read the FATF's own page in a "
                             f"browser: [FATF]({sources[tag]['url']})")

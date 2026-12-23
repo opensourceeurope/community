@@ -750,7 +750,7 @@ person.
   countries than before, and a new FATF plenary that
   neither has caught up with within a month.
 - **Every report ends with what was read**: each source, its date, and how many
-  countries it named, or that it could not be read. It is in the run summary
+  countries the check recognised in it, or that it could not be used. It is in the run summary
   even when nothing differs. An Internet Archive copy that does not exist yet
   is shown there and is not a difference, because that is usual for a few days
   after a FATF plenary.
