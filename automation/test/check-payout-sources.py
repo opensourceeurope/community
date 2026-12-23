@@ -193,6 +193,80 @@ expect("a source moves its date and link, and keeps its note",
        (moved, source["url"], source["checked"], source["note"].startswith("The Internet Archive's newest copy")),
        (True, "https://www.fatf-gafi.org/x.html", TODAY, True))
 
+# The whole check, on sources that agree with the committed list, then with one missing.
+import os  # noqa: E402
+
+doc = mod.load_yaml()
+
+
+def tagged(tag):
+    return [names[code] for code, entry in doc["countries"].items() if tag in (entry.get("risk_lists") or [])]
+
+
+def fatf_copy(page):
+    tag = "fatf-monitoring" if "increased-monitoring" in page else "fatf-call-for-action"
+    return page, ("<title>List - 30 October 2026</title>" + "".join(f"<h3>{n}</h3>" for n in tagged(tag))
+                  + "<h3>Related materials</h3>")
+
+
+def run(**stubs):
+    unsupported = [names[code] for code, entry in doc["countries"].items() if code != "UA-OCCUPIED"
+                   and ((entry.get("routes") or {}).get("wise") or {}).get("source") == "wise-unsupported"]
+    defaults = {
+        "wise_page": lambda url: f"we don't offer our services: {', '.join(unsupported)}, and the Ukraine regions: Crimea. ",
+        "ask_model": lambda statement, text: {"supported": "yes", "quote": "x"},
+        "eu_latest": lambda: ("02016R1675-20260129", "ANNEX No High-risk third country " + " ".join(
+            f"{i} {name}" for i, name in enumerate(tagged("eu-high-risk"), 1))),
+        "fatf_notice": lambda: ("https://www.gov.uk/n", dt.date(2026, 10, 30),
+                                {"grey": tagged("fatf-monitoring"), "black": tagged("fatf-call-for-action")}),
+        "fatf_archived": fatf_copy,
+    }
+    kept = {name: getattr(mod, name) for name in defaults}
+    key = os.environ.get("AI_API_KEY")
+    os.environ["AI_API_KEY"] = "test"
+    try:
+        for name, stub in {**defaults, **stubs}.items():
+            setattr(mod, name, stub)
+        return mod.check(doc, dt.date(2026, 12, 21))
+    finally:
+        for name, value in kept.items():
+            setattr(mod, name, value)
+        if key is None:
+            del os.environ["AI_API_KEY"]
+        else:
+            os.environ["AI_API_KEY"] = key
+
+
+def refuse(*_):
+    raise ValueError("refused")
+
+
+def results(found, part):
+    return [row[3] for row in found.reads if part in row[0]]
+
+
+found = run()
+expect("sources that agree give no finding", list(found), [])
+expect("each source read has a row with its count", [row[3] for row in found.reads],
+       [mod.count([c for c in doc["countries"].values()
+                   if ((c.get("routes") or {}).get("wise") or {}).get("source") == "wise-unsupported"]),
+        "still supports our note", "still supports our note", mod.count(tagged("eu-high-risk")),
+        mod.count(tagged("fatf-monitoring")), mod.count(tagged("fatf-monitoring")),
+        mod.count(tagged("fatf-call-for-action")), mod.count(tagged("fatf-call-for-action"))])
+expect("the EU row gives the date of the version read", [r[2] for r in found.reads if "EU" in r[0]], ["2026-01-29"])
+table = mod.reads_table(found.reads)
+expect("every row of the table has its three cells", {line.count("|") for line in table[2:]}, {4})
+found = run(fatf_archived=lambda page: None)
+expect("a FATF page the archive has no copy of is shown, and is no finding",
+       (list(found), results(found, "Internet Archive")), ([], ["**no copy saved**"] * 2))
+for stub, part, rows in (("wise_page", "Wise", 3), ("ask_model", "Wise page", 2), ("eu_latest", "EU", 1),
+                         ("fatf_notice", "HM Treasury", 1), ("fatf_archived", "Internet Archive", 2)):
+    found = run(**{stub: refuse})
+    bad = [result for result in results(found, part) if result.endswith("see above")]
+    expect(f"a failing {stub} is a finding and has its rows", (len(found) >= rows, len(bad)), (True, rows))
+found = run(eu_latest=lambda: ("02016R1675-20260129", "ANNEX No High-risk third country 1 Iran"))
+expect("a misread list has one row, and it says so", results(found, "EU"), ["**not usable**, see above"])
+
 if failures:
     print(f"{failures} case(s) failed")
     sys.exit(1)
