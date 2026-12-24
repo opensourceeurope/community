@@ -1387,9 +1387,10 @@ app already exists and does not create a second one.
    **Slack API**.
 2. Click the title at the top of the dialog and rename the credential to
    exactly `slack-bot`, the name this runbook uses.
-3. Paste the `xoxb-` token into **Access Token**. Leave
-   **Signature Secret** empty. It lets the Slack Trigger node verify events
-   that Slack sends to n8n, and the pipeline never receives Slack events.
+3. Paste the `xoxb-` token into **Access Token**. Paste the signing secret
+   from the Slack app's **Basic Information** page into **Signature Secret**.
+   n8n requires the field from version 3. Only the Slack Trigger node uses it,
+   and no workflow here has one.
 4. Set **Allowed HTTP Request Domains** to **Specific domains** and enter
    `slack.com`. This setting limits where n8n may send the credential when an
    HTTP Request or GraphQL node uses it. The weekly digest and apply 6 use
@@ -2007,6 +2008,13 @@ gunzip -c n8n-{STAMP}.sql.gz | docker compose exec -T postgres psql -U n8n -d n8
 docker compose start n8n
 docker compose logs -f n8n
 ```
+
+To undo an n8n upgrade, the old tag has to come back too. Started on the new
+version, n8n migrates the restored dump forward again. After you stop the
+timers, merge a pull request that puts the old tag back, and run
+`git pull --ff-only` on the box. Then run the same commands with
+`docker compose up -d n8n` in place of `docker compose start n8n`, because
+`start` keeps the container on the new version.
 
 When n8n is up and the workflows look right, start the timers again:
 
