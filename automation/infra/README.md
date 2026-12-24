@@ -1387,9 +1387,10 @@ app already exists and does not create a second one.
    **Slack API**.
 2. Click the title at the top of the dialog and rename the credential to
    exactly `slack-bot`, the name this runbook uses.
-3. Paste the `xoxb-` token into **Access Token**. Leave
-   **Signature Secret** empty. It lets the Slack Trigger node verify events
-   that Slack sends to n8n, and the pipeline never receives Slack events.
+3. Paste the `xoxb-` token into **Access Token**. Paste the signing secret
+   from the Slack app's **Basic Information** page into **Signature Secret**.
+   n8n requires the field from version 3. Only the Slack Trigger node uses it,
+   and no workflow here has one.
 4. Set **Allowed HTTP Request Domains** to **Specific domains** and enter
    `slack.com`. This setting limits where n8n may send the credential when an
    HTTP Request or GraphQL node uses it. The weekly digest and apply 6 use
