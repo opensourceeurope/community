@@ -2009,6 +2009,13 @@ docker compose start n8n
 docker compose logs -f n8n
 ```
 
+To undo an n8n upgrade, the old tag has to come back too. Started on the new
+version, n8n migrates the restored dump forward again. After you stop the
+timers, merge a pull request that puts the old tag back, and run
+`git pull --ff-only` on the box. Then run the same commands with
+`docker compose up -d n8n` in place of `docker compose start n8n`, because
+`start` keeps the container on the new version.
+
 When n8n is up and the workflows look right, start the timers again:
 
 ```bash
