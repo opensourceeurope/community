@@ -277,11 +277,21 @@
           "form_invited_at": "2026-10-14T10:00:00.000Z",
           "form_reminded_at": "2026-10-21T10:00:00.000Z",
           "form_reminders": 1
+        },
+        {
+          "slug": "form-started",
+          "stage": "form_started",
+          "form_invited_at": "2026-10-14T10:00:00.000Z"
         }
       ],
       "Mark reminded": [
         {
           "slug": "sample-collective",
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000100"
+        },
+        {
+          "slug": "form-started",
           "slack_channel_id": "C0SAMPLE",
           "slack_thread_ts": "1730000000.000100"
         }
@@ -301,6 +311,44 @@
           "form_invited_at": "2026-10-14T10:00:00.000Z",
           "form_reminded_at": "2026-10-28T10:00:00.000Z",
           "form_reminders": 2
+        },
+        {
+          "slug": "form-started",
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000100",
+          "form_invited_at": "2026-10-14T10:00:00.000Z",
+          "form_reminded_at": "2026-10-28T10:00:00.000Z",
+          "form_reminders": 2,
+          "stage": "form_started"
+        }
+      ],
+      "Mark escalated": [
+        {
+          "slug": "sample-collective",
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000100",
+          "form_invited_at": "2026-10-14T10:00:00.000Z",
+          "form_reminded_at": "2026-10-28T10:00:00.000Z",
+          "form_reminders": 2,
+          "stage": "escalated"
+        },
+        {
+          "slug": "form-started",
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000100",
+          "form_invited_at": "2026-10-14T10:00:00.000Z",
+          "form_reminded_at": "2026-10-28T10:00:00.000Z",
+          "form_reminders": 2,
+          "stage": "escalated"
         }
       ]
     }
@@ -503,6 +551,16 @@
           "sanctions_matches": "[{\"admin\": \"ada-example\", \"entity_id\": \"NK-1\", \"caption\": \"Ada X\", \"datasets\": [\"eu_fsf\"], \"score\": 0.8}]",
           "sanctions_screened": "{\"ada-example\": \"f\"}",
           "sanctions_clearances": ""
+        },
+        {
+          "slug": "started-and-reminded",
+          "collective_name": "Started And Reminded",
+          "stage": "form_started",
+          "form_invited_at": "2026-10-14T10:00:00.000Z",
+          "form_reminded_at": "2026-10-21T10:00:00.000Z",
+          "form_reminders": 1,
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000200"
         }
       ]
     }
@@ -590,6 +648,14 @@
           "slug": "second-reminder",
           "form_reminded_at": "2026-12-11T10:00:00.000Z",
           "form_reminders": 1
+        },
+        {
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "applicant_email": "applicant@example.org",
+          "slug": "form-started",
+          "stage": "form_started"
         }
       ]
     }

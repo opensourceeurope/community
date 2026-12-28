@@ -57,7 +57,7 @@ The following table lists the columns of `ose_applications`:
 | `form_invite_claimed_at` | Date | follow-up | When apply 3 took this row to work on. A claim, not a result. See "The claim columns". |
 | `form_invite_skipped_at` | Date | follow-up | When apply 3 found the application already decided on Open Collective and sent no invitation. It only stops apply 3 from claiming the row again. The stage stays where it was until the decision branch records the decision, and because `form_invited_at` is empty that sends no closing email. |
 | `form_invited_at` | Date | follow-up | When the invitation email was sent. The template varies by verdict, and every reviewed application still pending on Open Collective is invited. Empty at decision time means the applicant never heard from the pipeline, so the decision is recorded without a closing email. On a rejection, this column and `form_submitted_at` choose the closing email: invited and never submitted gets the no-response rejection. |
-| `form_reminded_at` | Date | follow-up | When the last form reminder was sent, after silence following the invite: `reminder` the first time, `reminder-again` every later time. The next reminder is due `FORM_REMINDER_EVERY_MINUTES` later. Driven by `FOLLOWUP_CRON`. |
+| `form_reminded_at` | Date | follow-up | When the last form reminder was sent, while the form is not submitted: `reminder` the first time, or `reminder-started` when the stage is `form_started`, and `reminder-again` every later time. The next reminder is due `FORM_REMINDER_EVERY_MINUTES` later. Driven by `FOLLOWUP_CRON`. |
 | `form_reminders` | Number | follow-up | How many form reminders went out, at most `FORM_REMINDERS`. Empty on a row reminded before this column existed, which counts as one when `form_reminded_at` is set. |
 | `form_page` | Number | form workflow | Which page of the multi-page form the applicant has reached. Answers are saved after each page. |
 | `answers` | String (JSON) | form workflow | Form responses so far. See "Shape of `answers`". |
@@ -164,7 +164,10 @@ then the escalation branch:
 1. `applied`: intake has created the row.
 2. `reviewed`: the AI review has run.
 3. `form_invited`: the form invitation has been sent.
-4. `form_started`: the applicant has submitted at least one form page.
+4. `form_started`: the applicant has submitted at least one form page. Until
+   the last page arrives, an invited row gets the same reminders and escalation as
+   `form_invited`, counted from the invitation, but never within a day of the
+   row's last change, so nobody is reminded while filling in the form.
 5. `form_submitted`: the applicant has submitted the final form page.
 6. `awaiting_decision`: Slack has been notified, and a human needs to decide.
 7. `approved`: the terminal decision, recorded from Open Collective.
@@ -173,7 +176,7 @@ then the escalation branch:
    somewhere other than OSE, withdrew its application, or no longer exists on
    Open Collective, so the application can end in neither an approval nor a
    rejection here.
-10. `escalated`: no form `FORM_FIRST_REMINDER_MINUTES` plus `FORM_REMINDERS`
+10. `escalated`: no submitted form `FORM_FIRST_REMINDER_MINUTES` plus `FORM_REMINDERS`
     times `FORM_REMINDER_EVERY_MINUTES` after the invitation, one interval
     after the last reminder, so the sweep flags it for a human. It is not terminal. An escalated row
     resumes its normal path once the applicant acts.

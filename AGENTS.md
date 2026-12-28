@@ -435,6 +435,8 @@ The following rules are specific to OSE and add to that skill:
   - An export with no entry in the id map of `export-workflows.py`
   - A sanctions screen that sends more than a legal name, or a
     model request that reads a `sanctions_` column
+  - A follow-up that skips a started form, reminds someone still filling it in,
+    or mails its unconfirmed contact address
 
   `check-workflows.py` reads only the exports, so refresh them and run the
   script locally before you push.
@@ -509,6 +511,7 @@ the `new-instance` skill in `.claude/skills/` describes.
 - Run the infra tests before you push a change to a script.
   `automation/test/deploy-infra.sh`, `alert-slack.sh`, `backup-upload.sh`,
   `check-workflows-env.sh`, `check-workflows-email.sh`, `check-workflows-ids.sh`,
+  `check-workflows-follow-up.sh`,
   `check-workflows-sanctions.sh`, `check-n8n-version.py`, `check-env-drift.py`,
   `check-inactive-workflows.py`,
   `check-workflow-recovery.py`, and `sync-workflows.py` stub every external

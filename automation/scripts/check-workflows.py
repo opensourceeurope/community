@@ -110,6 +110,13 @@ CHECKS = """\
    every node that has a copy, since apply 3b screens and apply 6 checks the
    answer and the clearances with them. No node that builds a model request
    may name a sanctions_ column, outside comments.
+
+13. A started form is followed up like an unopened one. In followup.json, both
+   reads of the invited rows must take form_invited and form_started, both due
+   filters must hold a form_started row back by its updatedAt, Mark escalated
+   must match the stage that was read, and the reminder must prefer
+   applicant_email over the unconfirmed address from the form. Applications
+   whose form was started once got no reminder and no escalation at all.
 """
 
 DATA_TABLE = "ose_applications"
@@ -158,6 +165,7 @@ SCREEN_QUERY = """const screeningQuery = (admin) => ({
 SANCTIONS_COLUMN = re.compile(r"\bsanctions_\w+")
 
 FORM_FILE = "form-ose.json"
+FOLLOW_UP_FILE = "followup.json"
 FORM_TYPES = ("n8n-nodes-base.formTrigger", "n8n-nodes-base.form")
 # The first page is the trigger, so the nodes right after it read its answers as
 # input['label'] rather than through $('Form page 1').
@@ -877,6 +885,46 @@ def check_screen_helper_copies(helpers, problems):
 
 # A template is a JS template literal. They hold {{ }} placeholders and never a
 # backtick or ${ }, so one regex finds each whole.
+def check_form_follow_up(workflow, problems):
+    if workflow.file != FOLLOW_UP_FILE:
+        return
+    nodes = {node["name"]: node for node in workflow.nodes}
+
+    def parameters(name):
+        if name not in nodes:
+            fail(problems, workflow, name, "node not found, so check 13 cannot read it")
+            return None
+        return nodes[name].get("parameters", {})
+
+    for name in ("Get invited rows", "Get invited rows (escalation)"):
+        found = parameters(name)
+        if found is None:
+            continue
+        stages = {(c.get("keyName"), c.get("keyValue"))
+                  for c in found.get("filters", {}).get("conditions", [])}
+        if (found.get("matchType") != "anyCondition"
+                or stages != {("stage", "form_invited"), ("stage", "form_started")}):
+            fail(problems, workflow, name,
+                 "must read the stages form_invited and form_started, any of them")
+    for name in ("Reminder due", "Escalation due"):
+        found = parameters(name)
+        if found is not None and not any(
+                "form_started" in str(c.get("leftValue")) and "updatedAt" in str(c.get("leftValue"))
+                for c in found.get("conditions", {}).get("conditions", [])):
+            fail(problems, workflow, name,
+                 "does not hold back a form_started row that changed within the last day")
+    found = parameters("Mark escalated")
+    if found is not None and not any(
+            c.get("keyName") == "stage" and "Escalation due" in str(c.get("keyValue"))
+            for c in found.get("filters", {}).get("conditions", [])):
+        fail(problems, workflow, "Mark escalated",
+             "does not match the stage it read, so it can overwrite a submitted form")
+    found = parameters("Render reminder")
+    if found is not None and "row.applicant_email || row.contact_email" not in found.get("jsCode", ""):
+        fail(problems, workflow, "Render reminder",
+             "must prefer applicant_email over the unconfirmed contact_email")
+
+
 EMAIL_TEMPLATE = re.compile(r"`(Subject: [^`]*)`")
 SUBJECT_LINE = re.compile(r"Subject: (?!'\.length)")
 
@@ -1022,6 +1070,7 @@ def main(argv):
         check_form_option_matches(workflow, pages, problems)
         check_form_direct_reads(workflow, problems)
         check_env_reads(workflow, passed, documented, problems)
+        check_form_follow_up(workflow, problems)
         helpers.extend(check_model_input(workflow, problems))
         screen_helpers.extend(check_sanctions_screen(workflow, problems))
 
