@@ -324,6 +324,32 @@
           "form_reminders": 2,
           "stage": "form_started"
         }
+      ],
+      "Mark escalated": [
+        {
+          "slug": "sample-collective",
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000100",
+          "form_invited_at": "2026-10-14T10:00:00.000Z",
+          "form_reminded_at": "2026-10-28T10:00:00.000Z",
+          "form_reminders": 2,
+          "stage": "escalated"
+        },
+        {
+          "slug": "form-started",
+          "org": "OSE",
+          "collective_name": "Sample Collective",
+          "collective_url": "https://opencollective.com/sample-collective",
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000100",
+          "form_invited_at": "2026-10-14T10:00:00.000Z",
+          "form_reminded_at": "2026-10-28T10:00:00.000Z",
+          "form_reminders": 2,
+          "stage": "escalated"
+        }
       ]
     }
   },

@@ -44,6 +44,9 @@ jobs:
       - name: check 11 fails an export the id map does not name
         run: automation/test/check-workflows-ids.sh
 
+      - name: check 13 fails a follow-up that forgets a started form
+        run: automation/test/check-workflows-follow-up.sh
+
       - name: check 12 fails a sanctions screen that sends more than a legal name
         run: automation/test/check-workflows-sanctions.sh
 
