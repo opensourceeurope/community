@@ -165,7 +165,7 @@ then the escalation branch:
 2. `reviewed`: the AI review has run.
 3. `form_invited`: the form invitation has been sent.
 4. `form_started`: the applicant has submitted at least one form page. Until
-   the last page arrives, the row gets the same reminders and escalation as
+   the last page arrives, an invited row gets the same reminders and escalation as
    `form_invited`, counted from the invitation, but never within a day of the
    row's last change, so nobody is reminded while filling in the form.
 5. `form_submitted`: the applicant has submitted the final form page.

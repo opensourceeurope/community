@@ -525,6 +525,16 @@
           "sanctions_matches": "[{\"admin\": \"ada-example\", \"entity_id\": \"NK-1\", \"caption\": \"Ada X\", \"datasets\": [\"eu_fsf\"], \"score\": 0.8}]",
           "sanctions_screened": "{\"ada-example\": \"f\"}",
           "sanctions_clearances": ""
+        },
+        {
+          "slug": "started-and-reminded",
+          "collective_name": "Started And Reminded",
+          "stage": "form_started",
+          "form_invited_at": "2026-10-14T10:00:00.000Z",
+          "form_reminded_at": "2026-10-21T10:00:00.000Z",
+          "form_reminders": 1,
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000200"
         }
       ]
     }
