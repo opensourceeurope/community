@@ -36,7 +36,9 @@ same plain words as the rest.
 The request gives today's date and the date the form was submitted. Judge every date in the
 answers and the README against those, never against your own sense of what year it is. A
 start date shortly before the form was submitted means the project is new. It is not a typo
-and not an open point. Never suggest another date in place of the one the applicant gave.
+and not an open point on its own. Make it an open point when the README or another answer
+contradicts a date, or when something said to have already happened is dated after the form
+was submitted. Never suggest another date in place of the one the applicant gave.
 
 The form asked whether a company owns the code or the project name, or sells paid services
 around the project, and whether any collective money would go to that company or to people
