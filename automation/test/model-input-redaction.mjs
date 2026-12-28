@@ -4,6 +4,8 @@
 // carries email addresses. Every address must be gone from the request, and the address
 // columns on the row must never appear in it. A clone URL and a package version, which look
 // like addresses and are not, must survive.
+// It also checks that the summary request tells the model today's date and when the form was
+// submitted.
 //   node automation/test/model-input-redaction.mjs
 //
 // It runs the node source under plain node, so it proves what the code does with these
@@ -128,8 +130,32 @@ check('apply 2 Build review request',
 check('apply 5 Render summary request',
   run(await nodeCode('summary.json', 'Render summary request'), [summaryRow]))
 
+// The model does not know what day it is, so without these lines it reads a start date in
+// the current year as a typo.
+const summaryCode = await nodeCode('summary.json', 'Render summary request')
+// Choose the repository URL passes on a fixed key list, so the row goes through it first, or
+// a date it drops would still look fine here.
+const chooseCode = await nodeCode('summary.json', 'Choose the repository URL')
+const summaryInput = (row) => run(summaryCode, run(chooseCode, [row]).map((item) => item.json))[0]
+  .json.request.messages[1].content
+const day = () => new Date().toISOString().slice(0, 10)
+for (const [label, submitted, line] of [
+  ['a submitted form', '2026-12-25T21:40:00.000Z', 'Form submitted on: 2026-12-25'],
+  ['no submission date', null, null],
+  ['an unreadable submission date', 'not a date', null],
+]) {
+  const before = day()
+  const lines = summaryInput({ ...summaryRow, form_submitted_at: submitted }).split('\n')
+  const after = day()
+  const fence = lines.indexOf('<<<APPLICANT_TEXT_START>>>')
+  const today = lines.findIndex((l) => l === `Today's date: ${before}` || l === `Today's date: ${after}`)
+  if (today < 0 || today > fence) failures.push(`apply 5, ${label}: today's date is not given before the answers`)
+  const found = lines.filter((l) => l.startsWith('Form submitted on:'))
+  if (found.join('|') !== (line || '')) failures.push(`apply 5, ${label}: submission line is ${JSON.stringify(found)}`)
+}
+
 if (failures.length) {
   for (const failure of failures) console.error(failure)
   process.exit(1)
 }
-console.log('model-input-redaction: both model requests carry no email address')
+console.log('model-input-redaction: both model requests carry no email address, and the summary request carries the dates')
