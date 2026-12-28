@@ -275,6 +275,8 @@ switched off, and the real checks get switched off with it.
    `applicant_email`, both `alternative_admin_*` columns, `oc_admins`, and
    `admin_countries`. [`test/model-input-redaction.mjs`](test/model-input-redaction.mjs)
    runs both nodes on text full of addresses and checks that none comes out.
+   It also checks that the summary request gives the model today's date and the
+   date the form was submitted, because a model does not know what day it is.
 10. The email copy in git is what goes out. Every `Subject: ` template in a
    Code node that feeds an email send must equal a file in `emails/`, and every
    file there must be sent by such a node. Editing only one of the two fails.
