@@ -16,7 +16,8 @@ trap 'rc=$?; [ $rc -eq 0 ] || [ "$finished" = true ] || echo "backup-key: the te
 
 BIN="$LAB/bin"; BOX="$LAB/box"; export LAB BOX
 mkdir -p "$BIN" "$LAB/home" "$BOX/.config/ose-backup"
-# What the person pastes. "clipboard" is what the script itself put there.
+# What the person pastes. "vault" is what they saved while the script waited, and
+# "clipboard.now" is whatever the clipboard holds at that moment.
 cat > "$BIN/nano" <<'EOF'
 #!/usr/bin/env bash
 for f in "$@"; do :; done
@@ -25,7 +26,7 @@ EOF
 cat > "$BIN/pbcopy" <<'EOF'
 #!/usr/bin/env bash
 cat > "$LAB/clipboard.new"
-[ ! -s "$LAB/clipboard.new" ] || cp "$LAB/clipboard.new" "$LAB/clipboard"
+[ ! -s "$LAB/clipboard.new" ] || cp "$LAB/clipboard.new" "$LAB/vault"
 mv "$LAB/clipboard.new" "$LAB/clipboard.now"
 EOF
 cat > "$BIN/ssh" <<'EOF'
@@ -54,7 +55,7 @@ run() {
   case_name="$1"; echo "$2" > "$LAB/paste"; shift 2
   printf 'BACKUP_S3_SECRET_KEY=keep\nBACKUP_AGE_RECIPIENT=%s\nBACKUP_S3_REGION=x\n' "$(cat "$LAB/public")" > "$ENV_FILE"
   chmod 600 "$ENV_FILE"; cp "$ENV_FILE" "$LAB/env-before"; : > "$LAB/ssh-commands"
-  rc=0; echo | "$SCRIPT" "$@" > "$LAB/out" 2>&1 || rc=$?
+  rc=0; printf '\n\n' | "$SCRIPT" "$@" > "$LAB/out" 2>&1 || rc=$?
   [ "$(grep -c 'AGE-SECRET-KEY-1[0-9A-Z]' "$LAB/out" "$LAB/ssh-commands" | grep -vc ':0$' || true)" -eq 0 ] || fail "a private key was printed or sent to the box"
 }
 unchanged() { cmp -s "$ENV_FILE" "$LAB/env-before" || fail "the box was changed"; }
@@ -62,7 +63,7 @@ unchanged() { cmp -s "$ENV_FILE" "$LAB/env-before" || fail "the box was changed"
 for shape in right folded joined; do
   run "check accepts the key when it is $shape" "$shape" check
   [ "$rc" -eq 0 ] || fail "exit $rc"
-  says 'OK: .* opens the backups this box writes'; unchanged
+  says 'OK: .* opens the backups .* writes'; unchanged
 done
 run "check opens a real backup" right check "$LAB/dump.age"
 [ "$rc" -eq 0 ] || fail "exit $rc"
@@ -87,12 +88,15 @@ run "replace leaves the box alone when the vault holds another key" wrong replac
 [ "$rc" -eq 1 ] || fail "exit $rc"
 says 'The box was not changed'; unchanged
 [ -f "$HOME/ose-backup.key" ] || fail "the new key is gone"
+run "replace refuses a paste that is only the clipboard" clipboard.now replace
+[ "$rc" -eq 1 ] || fail "exit $rc"
+says 'no private key'; unchanged
 kept=$(age-keygen -y "$HOME/ose-backup.key")
-STUB_SSH_RC=255 run "replace keeps the new key when the box is unreachable" clipboard replace
+STUB_SSH_RC=255 run "replace keeps the new key when the box is unreachable" vault replace
 [ "$rc" -eq 1 ] || fail "exit $rc"
 unchanged
 [ -f "$HOME/ose-backup.key" ] || fail "the new key is gone"
-run "replace switches the box, with the key of the run that stopped" clipboard replace
+run "replace switches the box, with the key of the run that stopped" vault replace
 [ "$rc" -eq 0 ] || fail "exit $rc"
 says 'DONE: '
 [ "$(grep -c "^BACKUP_AGE_RECIPIENT=$kept\$" "$ENV_FILE" || true)" -eq 1 ] || fail "the box does not hold the new key"
@@ -100,8 +104,24 @@ says 'DONE: '
 [ "$(grep -c -e '^BACKUP_S3_SECRET_KEY=keep$' -e '^BACKUP_S3_REGION=x$' "$ENV_FILE")" -eq 2 ] || fail "another setting was lost"
 mode=$(stat -c %a "$ENV_FILE" 2>/dev/null || stat -f %Lp "$ENV_FILE")
 [ "$mode" = 600 ] || fail "the settings are mode $mode"
-[ ! -e "$HOME/ose-backup.key" ] || fail "the private key stayed on this machine"
+[ -e "$HOME/ose-backup.key" ] || fail "the only other copy went before a check"
 [ ! -s "$LAB/clipboard.now" ] || fail "the private key stayed on the clipboard"
+
+cp "$ENV_FILE" "$LAB/env-new"
+again() { cp "$LAB/env-new" "$ENV_FILE"; rc=0; printf '\n\n' | "$SCRIPT" "$@" > "$LAB/out" 2>&1 || rc=$?; }
+case_name="replace does not reuse a key the box already has"; again replace
+[ "$rc" -eq 1 ] || fail "exit $rc"
+says 'already uses the key'
+case_name="a check from the vault deletes the copy"; again check
+[ "$rc" -eq 0 ] || fail "exit $rc"
+[ ! -e "$HOME/ose-backup.key" ] || fail "the private key stayed on this machine"
+case_name="a later line with spaces counts, as in backup.sh"
+printf 'BACKUP_AGE_RECIPIENT = %s\n' "$(age-keygen -y "$LAB/wrong")" >> "$LAB/env-new"; again check
+[ "$rc" -eq 1 ] || fail "exit $rc"
+again replace; [ "$rc" -eq 0 ] || fail "replace: exit $rc"
+[ "$(grep -c 'BACKUP_AGE_RECIPIENT' "$ENV_FILE")" -eq 1 ] || fail "an old recipient stayed"
+run "advice names the box it is about" wrong --host box.example check
+says 'host box.example replace'
 
 run "--host reaches another box" right --host box.example check
 [ "$(tail -n 1 "$LAB/ssh-hosts")" = debian@box.example ] || fail "went to $(tail -n 1 "$LAB/ssh-hosts")"

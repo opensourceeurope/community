@@ -194,7 +194,7 @@ call while it is anything else.
    and must print `1`:
 
    ```bash
-   ssh debian@{VPS_IP} 'F=~/community/automation/infra/.env; sed -i "/^OC_WEBHOOK_KEY=/d" $F; [ -z "$(tail -c1 $F)" ] || echo >> $F; echo "OC_WEBHOOK_KEY=$(openssl rand -hex 32)" >> $F; grep -c -E "^OC_WEBHOOK_KEY=[0-9a-f]{64}$" $F'
+   ssh debian@{VPS_IP} 'F=~/community/automation/infra/.env; K=$(openssl rand -hex 32); [ -f $F ] && [ ${#K} = 64 ] && sed -i "/^OC_WEBHOOK_KEY=/d" $F && { [ -z "$(tail -c1 $F)" ] || echo >> $F; } && echo "OC_WEBHOOK_KEY=$K" >> $F && grep -c -E "^OC_WEBHOOK_KEY=[0-9a-f]{64}$" $F'
    ```
 
 2. When you replace a key that is in use, recreate Caddy, and expect
@@ -1941,12 +1941,14 @@ To set it up, follow the steps in order:
    (`brew install age` on macOS):
 
    ```bash
-   automation/scripts/backup-key.sh replace
+   automation/scripts/backup-key.sh --host {ADMIN_HOSTNAME} replace
    ```
 
    It puts the private key on your clipboard to save in the vault entry
    `OSE automation — backup decryption key`, asks you to paste it back out of the
-   vault, and only then gives the box the public half. A key starting with
+   vault, and only then gives the box the public half. Before DNS points at a new
+   box, pass its IP address as the host. Without `--host` the script reaches OSE's
+   own box. A key starting with
    `age1` is the public half, which cannot open a backup, so the script refuses it.
 
 5. Start one backup and read its last line:
@@ -1964,13 +1966,14 @@ To set it up, follow the steps in order:
    with the key from the vault. Nothing decrypted is written to disk:
 
    ```bash
-   automation/scripts/backup-key.sh check ~/Downloads/n8n-{STAMP}.sql.gz.age
+   automation/scripts/backup-key.sh --host {ADMIN_HOSTNAME} check ~/Downloads/n8n-{STAMP}.sql.gz.age
    ```
 
    The number of tables must match the `ok` line on the box. Then delete the
    download.
 
-`backup-key.sh check` without a file only asks whether the vault's key opens what
+The `check` also deletes the copy of the key that `replace` kept on your machine.
+Without a file it only asks whether the vault's key opens what
 the box writes. Run it after any change to the vault entry or to `backup.env`. If
 the private key is lost, `backup-key.sh replace` makes a new pair. No backup from
 before that opens with it, so take one right away.
@@ -2641,7 +2644,7 @@ in this repository. Put the account credentials in the shared vault.
 | A backup stops with `Nothing was dumped, because the dump would be readable` | `backup.env` names no `BACKUP_AGE_RECIPIENT`, or `age` is missing | Fix the file or install `age`, then run `backup.sh` again |
 | Backup log ends with `upload ... failed` | The upload key, the bucket name or its preferred project is wrong in `backup.env` | Check the settings in `~/.config/ose-backup/backup.env`. `AccessDenied` means the key's preferred project is not `ose-n8n-backups` |
 | `deploy.sh` reports `no workflow named … and it was not created` | The instance has a workflow no export names, usually one whose `name` changed in git and whose id is not in the map in `export-workflows.py` | Add its id to the map, give it the new name in the n8n UI, or archive it, as in [An export the instance does not have](#an-export-the-instance-does-not-have) |
-| The same workflow reports `updated` on every deploy run | It is being edited in the n8n UI, and each run puts the exported version back over the edit | Export the instance's version with `automation/scripts/export-workflows.py` and open a pull request for it |
+| The same workflow reports `updated` on every deploy run | It is being edited in the n8n UI, and each run puts the exported version back over the edit | Make the edit in the export on a branch and open a pull request. To see what was edited, run `automation/scripts/export-workflows.py` there and read `git diff` |
 | A backup stops with `must stay free for Postgres` | The disk is nearly full. The backup refuses to write a dump that would leave less than `MIN_FREE_MB` (1024 by default) for Postgres | Run `df -h / ; du -sh ~/backups ; docker system df`. Old n8n images go on the next deploy run. Local dumps are the next largest, and every one uploaded is also in the bucket |
 | Disk filling | Execution history unpruned, or old n8n images. Each deploy run removes every image no container uses | Check `EXECUTIONS_DATA_PRUNE=true` and `EXECUTIONS_DATA_MAX_AGE`, and `docker system df` |
 | A deploy or backup failed and no Slack alert arrived | `~/.slack-bot-token` is missing or readable by others, or the bot is not in `SLACK_CHANNEL` | Read `journalctl -u ose-alert@{UNIT}.service` |
