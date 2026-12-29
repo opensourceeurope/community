@@ -141,4 +141,5 @@ The install is done when all of the following are true:
   serves the form once apply 4 is active.
 - A manual `ose-backup.service` run ends with `ok uploaded`.
 - `ose-alert@test.service` posts to Slack.
-- The encryption key and the backup decryption key are in the vault.
+- The encryption key is in the vault, and `automation/scripts/backup-key.sh --host
+  {ADMIN_HOSTNAME} check` says `OK` for the backup decryption key.

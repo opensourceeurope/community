@@ -93,7 +93,9 @@ whoever searches the vault later:
 - `OSE automation — n8n encryption key` (unrecoverable if lost)
 - `OSE automation — Postgres (n8n db)` (resettable)
 - `OSE automation — backup decryption key` (unrecoverable if lost: every dump in the bucket becomes unreadable)
-- `OSE automation — Open Collective webhook key` (replaceable, see [The webhook key](#the-webhook-key))
+
+The Open Collective webhook key is not among them, because a new one takes a minute
+to make. See [The webhook key](#the-webhook-key).
 
 ## Variables this compose file needs
 
@@ -188,39 +190,33 @@ call while it is anything else.
 
 `bootstrap.sh` generates the key on a new box. To set or replace it:
 
-1. Generate it on your own machine. The command prints nothing and puts the key
-   on the clipboard. Save it in the vault as
-   `OSE automation — Open Collective webhook key`:
+1. Generate it on the box. The command replaces a key that is there, shows none,
+   and must print `1`:
 
    ```bash
-   openssl rand -hex 32 | tr -d '\n' | pbcopy
+   ssh debian@{VPS_IP} 'F=~/community/automation/infra/.env; K=$(openssl rand -hex 32); [ -f $F ] && [ ${#K} = 64 ] && sed -i "/^OC_WEBHOOK_KEY=/d" $F && { [ -z "$(tail -c1 $F)" ] || echo >> $F; } && echo "OC_WEBHOOK_KEY=$K" >> $F && grep -c -E "^OC_WEBHOOK_KEY=[0-9a-f]{64}$" $F'
    ```
 
-2. Open `.env` on the box, paste the key after `OC_WEBHOOK_KEY=` on a line of
-   its own, and save with `Ctrl+O`, `Enter`, `Ctrl+X`:
-
-   ```bash
-   ssh -t debian@{VPS_IP} 'nano ~/community/automation/infra/.env'
-   ```
-
-3. Check its shape, never its value. The command must print `1`:
-
-   ```bash
-   ssh debian@{VPS_IP} 'grep -c -E "^OC_WEBHOOK_KEY=[0-9a-f]{64}$" ~/community/automation/infra/.env'
-   ```
-
-4. When you replace a key that is in use, recreate Caddy, and expect
+2. When you replace a key that is in use, recreate Caddy, and expect
    `Recreated`:
 
    ```bash
    ssh debian@{VPS_IP} 'cd ~/community/automation/infra && docker compose up -d caddy'
    ```
 
-5. Only once Caddy runs with the key, put the new URL into each webhook on Open
-   Collective. A box that does not check the key yet would log it. Follow
+3. Only once Caddy runs with the key, put the new URL into each webhook on Open
+   Collective. A box that does not check the key yet would log it. This puts the
+   whole URL on your clipboard, and must print `126`, or `64` for the key plus the
+   length of the rest when your hostname differs:
+
+   ```bash
+   ssh debian@{VPS_IP} 'grep ^OC_WEBHOOK_KEY= ~/community/automation/infra/.env | cut -d= -f2' | tr -d '\n' | sed 's#^#https://automation.opensourceeurope.org/webhook/oc-events?key=#' | pbcopy; pbpaste | wc -c
+   ```
+
+   The URL holds the key, so paste it nowhere else. Follow
    [Registering the Open Collective webhook](#registering-the-open-collective-webhook).
 
-Between steps 4 and 5 Open Collective's calls get a 404. None of them is lost,
+Between steps 2 and 3 Open Collective's calls get a 404. None of them is lost,
 because the catch-up reads the same applications and decisions on its next
 sweep.
 
@@ -289,7 +285,7 @@ Open Collective calls
 `https://automation.opensourceeurope.org/webhook/oc-events?key={KEY}` when a Collective
 applies to the host and when a host admin approves or rejects an application.
 The `apply 1a — intake` workflow serves that URL. `{KEY}` is
-[the webhook key](#the-webhook-key), from the vault.
+[the webhook key](#the-webhook-key), which stays in the box's `.env`.
 
 The webhook belongs on the `europe` host account. On Open Collective the slug
 `europe` is Open Source Europe, and it is the only account the automation
@@ -1916,27 +1912,12 @@ To set it up, follow the steps in order:
 
 1. Create the bucket with the steps in
    [`tofu/backup-storage/README.md`](tofu/backup-storage/README.md).
-2. On your own machine, generate the key pair. On macOS, install `age` first
-   with `brew install age`.
-
-   ```bash
-   age-keygen -o ~/ose-backup.key
-   chmod 600 ~/ose-backup.key
-   ```
-
-   The command prints the public key, which starts with `age1` and is not a
-   secret. Store the whole content of the file in the vault entry
-   `OSE automation — backup decryption key`:
-   the `# created`, the `# public key`, and the `AGE-SECRET-KEY-1` lines. On
-   macOS, `pbcopy < ~/ose-backup.key` copies it without printing it. Keep the
-   file until step 6 has proved a restore.
-
-3. In the Scaleway console, open **IAM**, **Applications**, choose
+2. In the Scaleway console, open **IAM**, **Applications**, choose
    `ose-n8n-backups-uploader`, and generate an API key. Choose
    `ose-n8n-backups` as its preferred Object Storage project. Scaleway runs an
    Object Storage request in the key's preferred project, so a key that names
    another project gets `AccessDenied` on this bucket.
-4. On the box, create the settings file with mode 600 before anything goes in,
+3. On the box, create the settings file with mode 600 before anything goes in,
    then type the values in an editor:
 
    ```bash
@@ -1945,15 +1926,30 @@ To set it up, follow the steps in order:
    nano ~/.config/ose-backup/backup.env
    ```
 
-   The file holds these settings. `BACKUP_S3_REGION` is optional and
-   defaults to `pl-waw`:
+   The file holds these settings. The next step fills in the key, and until then
+   every backup fails rather than write a readable dump. `BACKUP_S3_REGION` is
+   optional and defaults to `pl-waw`:
 
    ```bash
    BACKUP_S3_BUCKET=ose-n8n-backups
    BACKUP_S3_ACCESS_KEY={ACCESS_KEY}
    BACKUP_S3_SECRET_KEY={SECRET_KEY}
-   BACKUP_AGE_RECIPIENT={AGE_PUBLIC_KEY}
+   BACKUP_AGE_RECIPIENT=
    ```
+
+4. On your own machine, make the key pair, with `age` installed
+   (`brew install age` on macOS):
+
+   ```bash
+   automation/scripts/backup-key.sh --host {ADMIN_HOSTNAME} replace
+   ```
+
+   It puts the private key on your clipboard to save in the vault entry
+   `OSE automation — backup decryption key`, asks you to paste it back out of the
+   vault, and only then gives the box the public half. Before DNS points at a new
+   box, pass its IP address as the host. Without `--host` the script reaches OSE's
+   own box. A key starting with
+   `age1` is the public half, which cannot open a backup, so the script refuses it.
 
 5. Start one backup and read its last line:
 
@@ -1966,18 +1962,21 @@ To set it up, follow the steps in order:
    object also appears in the bucket in the Scaleway console. The console lists
    buckets per project, so switch to the `ose-n8n-backups` project to see it.
 
-6. Prove the copy restores. Download that object from the console, then
-   decrypt it on your own machine with the key from step 2. The pipe never
-   writes the decrypted dump to disk:
+6. Prove the copy restores. Download that object from the console, then open it
+   with the key from the vault. Nothing decrypted is written to disk:
 
    ```bash
-   F=~/Downloads/n8n-{STAMP}.sql.gz.age
-   age -d -i ~/ose-backup.key "$F" | gunzip | grep -c '^CREATE TABLE'
-   rm -f "$F"
+   automation/scripts/backup-key.sh --host {ADMIN_HOSTNAME} check ~/Downloads/n8n-{STAMP}.sql.gz.age
    ```
 
-   The count must match the table count of the `ok` line on the box. Then
-   delete `~/ose-backup.key`, because the vault holds it.
+   The number of tables must match the `ok` line on the box. Then delete the
+   download.
+
+The `check` also deletes the copy of the key that `replace` kept on your machine.
+Without a file it only asks whether the vault's key opens what
+the box writes. Run it after any change to the vault entry or to `backup.env`. If
+the private key is lost, `backup-key.sh replace` makes a new pair. No backup from
+before that opens with it, so take one right away.
 
 Without `~/.config/ose-backup/backup.env`, the script skips the upload with a
 warning, and the dumps stay only on the box, readable.
@@ -2645,7 +2644,7 @@ in this repository. Put the account credentials in the shared vault.
 | A backup stops with `Nothing was dumped, because the dump would be readable` | `backup.env` names no `BACKUP_AGE_RECIPIENT`, or `age` is missing | Fix the file or install `age`, then run `backup.sh` again |
 | Backup log ends with `upload ... failed` | The upload key, the bucket name or its preferred project is wrong in `backup.env` | Check the settings in `~/.config/ose-backup/backup.env`. `AccessDenied` means the key's preferred project is not `ose-n8n-backups` |
 | `deploy.sh` reports `no workflow named … and it was not created` | The instance has a workflow no export names, usually one whose `name` changed in git and whose id is not in the map in `export-workflows.py` | Add its id to the map, give it the new name in the n8n UI, or archive it, as in [An export the instance does not have](#an-export-the-instance-does-not-have) |
-| The same workflow reports `updated` on every deploy run | It is being edited in the n8n UI, and each run puts the exported version back over the edit | Export the instance's version with `automation/scripts/export-workflows.py` and open a pull request for it |
+| The same workflow reports `updated` on every deploy run | It is being edited in the n8n UI, and each run puts the exported version back over the edit | Make the edit in the export on a branch and open a pull request. To see what was edited, run `automation/scripts/export-workflows.py` there and read `git diff` |
 | A backup stops with `must stay free for Postgres` | The disk is nearly full. The backup refuses to write a dump that would leave less than `MIN_FREE_MB` (1024 by default) for Postgres | Run `df -h / ; du -sh ~/backups ; docker system df`. Old n8n images go on the next deploy run. Local dumps are the next largest, and every one uploaded is also in the bucket |
 | Disk filling | Execution history unpruned, or old n8n images. Each deploy run removes every image no container uses | Check `EXECUTIONS_DATA_PRUNE=true` and `EXECUTIONS_DATA_MAX_AGE`, and `docker system df` |
 | A deploy or backup failed and no Slack alert arrived | `~/.slack-bot-token` is missing or readable by others, or the bot is not in `SLACK_CHANNEL` | Read `journalctl -u ose-alert@{UNIT}.service` |

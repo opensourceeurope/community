@@ -295,9 +295,9 @@ It exits non-zero if anything failed. `--help` lists the checks. Pass a path
 to check a single export or a directory of them.
 
 [`.github/workflows/check-workflows.yml`](../.github/workflows/check-workflows.yml)
-runs the same command on every pull request and on pushes to main. For that reason, refresh
-the exports with `scripts/export-workflows.py` in the same pull request as any
-workflow change.
+runs the same command on every pull request and on pushes to main. A workflow is
+changed in its export, and the merge deploys it. `scripts/export-workflows.py` reads
+the live versions back, which shows whether the instance runs what was merged.
 
 ## Loading the exports on a real n8n
 

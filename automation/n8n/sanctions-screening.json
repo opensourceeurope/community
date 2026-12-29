@@ -641,7 +641,6 @@
   "settings": {
     "timezone": "Europe/Berlin",
     "executionOrder": "v1",
-    "binaryMode": "separate",
     "errorWorkflow": "qWHuHamNdmvfrSRt"
   },
   "pinData": {}
