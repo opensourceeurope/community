@@ -41,7 +41,10 @@ services:
       # --- identity / URLs ---
       N8N_HOST: ${N8N_HOST}
       N8N_PROTOCOL: https
-      WEBHOOK_URL: https://${N8N_HOST}/
+      # n8n links the form's second and later pages from this one, so it is the
+      # applicant host. The webhook callers have their full URLs in their own
+      # settings and never read it.
+      WEBHOOK_URL: https://${APPLY_HOST}/
       N8N_EDITOR_BASE_URL: https://${N8N_HOST}
       GENERIC_TIMEZONE: Europe/Berlin
       # --- execution history: prune it, or a year of runs fills the disk ---
@@ -118,6 +121,11 @@ services:
       # Defaulted to empty, which lets nobody decide from Slack, so a box whose .env
       # predates it keeps deploying.
       SLACK_DECIDERS: ${SLACK_DECIDERS:-}
+    # The editor and the API, on this box only. The deploy uses it, and a person
+    # reaches it through automation/scripts/n8n-tunnel.sh. Never drop the
+    # 127.0.0.1: without it Docker opens the port to the internet.
+    ports:
+      - "127.0.0.1:5678:5678"
     volumes:
       - n8n_data:/home/node/.n8n
 
@@ -130,6 +138,9 @@ services:
       # container's environment, not merely interpolated by Compose.
       N8N_HOST: ${N8N_HOST}
       APPLY_HOST: ${APPLY_HOST}
+      # The key in Open Collective's webhook URL. Caddy checks it, so n8n never
+      # gets it.
+      OC_WEBHOOK_KEY: ${OC_WEBHOOK_KEY}
       # Defaulted so a box whose .env predates it keeps deploying.
       # COPYING: the default is OSE's domain. A copy sets its own in .env.
       ROOT_REDIRECT_HOST: ${ROOT_REDIRECT_HOST:-opensourceeurope.org}
@@ -141,8 +152,6 @@ services:
       # The one file Caddy serves itself, rather than proxying: the link
       # preview image for the application form. See the Caddyfile.
       - ./public:/srv/public:ro
-      # The editor gate's user and password hash, which the Caddyfile imports.
-      - ./editor-auth.caddy:/etc/caddy/editor-auth.caddy:ro
       - caddy_data:/data
       - caddy_config:/config
 

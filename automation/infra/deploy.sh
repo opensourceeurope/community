@@ -59,10 +59,12 @@ done
 [ -f "$INFRA_DIR/.env" ] || die "no $INFRA_DIR/.env. The stack cannot run without it"
 command -v python3 >/dev/null || die "python3 is missing: sudo apt-get install -y python3"
 
-if [ -z "${N8N_API_URL:-}" ]; then
-  host=$(sed -n 's/^[[:space:]]*N8N_HOST[[:space:]]*=[[:space:]]*//p' "$INFRA_DIR/.env" | tail -n 1 | tr -d "\"'")
-  [ -n "$host" ] || die "no N8N_HOST in $INFRA_DIR/.env. Set N8N_API_URL instead"
-  N8N_API_URL="https://$host"
+# The deploy talks to n8n on this box, because Caddy does not serve the API to
+# the internet. The public address counts as unset: a run of the version before
+# this one exported it, and this version inherits it when it takes over.
+host=$(sed -n 's/^[[:space:]]*N8N_HOST[[:space:]]*=[[:space:]]*//p' "$INFRA_DIR/.env" | tail -n 1 | tr -d "\"'")
+if [ -z "${N8N_API_URL:-}" ] || [ "${N8N_API_URL%/}" = "https://$host" ]; then
+  N8N_API_URL="http://127.0.0.1:5678"
 fi
 export N8N_API_URL
 
@@ -137,7 +139,7 @@ fi
 # workflow. These are the ones the stack cannot work without, so an empty value
 # stops the run before anything changes. Only names are printed, never values.
 # ---------------------------------------------------------------------------
-REQUIRED_VALUES=(N8N_HOST APPLY_HOST POSTGRES_PASSWORD N8N_ENCRYPTION_KEY AI_API_KEY SLACK_CHANNEL SMTP_FROM)
+REQUIRED_VALUES=(N8N_HOST APPLY_HOST POSTGRES_PASSWORD N8N_ENCRYPTION_KEY AI_API_KEY SLACK_CHANNEL SMTP_FROM OC_WEBHOOK_KEY)
 
 # Reads one value the way docker compose reads .env: the last line for the name
 # wins, an `export ` prefix is allowed, a quoted value ends at its closing
@@ -167,6 +169,11 @@ for name in "${REQUIRED_VALUES[@]}"; do
 done
 if [ ${#empty[@]} -gt 0 ]; then
   die "empty or missing in $INFRA_DIR/.env: ${empty[*]}. Set them, then the next run deploys. Nothing was changed"
+fi
+# Caddy accepts no other shape, so a mistyped key would refuse every Open
+# Collective webhook without a word.
+if ! [[ "$(env_value OC_WEBHOOK_KEY)" =~ ^[0-9a-f]{64}$ ]]; then
+  die "OC_WEBHOOK_KEY in $INFRA_DIR/.env is not 64 characters of 0-9 and a-f, as openssl rand -hex 32 makes it. Nothing was changed"
 fi
 
 # ---------------------------------------------------------------------------
@@ -259,7 +266,7 @@ elif [ "$applied" != "$target" ]; then
   while IFS= read -r path; do
     case "$path" in
       "$INFRA/docker-compose.yml") compose_changed=true ;;
-      "$INFRA/Caddyfile" | "$INFRA/editor-auth.caddy") caddy_changed=true ;;
+      "$INFRA/Caddyfile") caddy_changed=true ;;
       "$INFRA"/systemd/*)
         if [ -f "$src/systemd/$(basename "$path")" ]; then
           units+=("$(basename "$path")")

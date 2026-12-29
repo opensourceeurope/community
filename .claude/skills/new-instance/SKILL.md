@@ -93,8 +93,8 @@ The following gates hold in every case:
    adds only the records, which cost nothing.
 5. Follow the numbered steps of "After the script" in the runbook, in that
    order. Its step 1 comes first: the encryption key goes into
-   the vault before anything else. A copy needs its own editor gate password
-   and hash, from step 2, or nobody reaches its editor.
+   the vault before anything else. The editor opens only through
+   `automation/scripts/n8n-tunnel.sh --host {ADMIN_HOSTNAME}`.
    A copy also sets `ROOT_REDIRECT_HOST` in `.env` to its own bare domain and
    points the redirect in the Caddyfile at its own website. Otherwise its
    Caddy keeps asking for a certificate for opensourceeurope.org.
@@ -111,7 +111,7 @@ changes them. Infra files mark each one with a `COPYING:` comment. The command
 - The instance and bucket names
 - The bare domain's redirect
 - The applicant hostname
-- The editor gate hash
+- The tunnel script's default host
 
 Go through each one with the operator.
 
@@ -137,7 +137,7 @@ Some places cannot carry a comment. Change them too, through the
 
 The install is done when all of the following are true:
 
-- `https://{ADMIN_HOSTNAME}/healthz` answers `200`, and the applicant hostname
+- `https://{ADMIN_HOSTNAME}/` answers `404` with a valid certificate, and the applicant hostname
   serves the form once apply 4 is active.
 - A manual `ose-backup.service` run ends with `ok uploaded`.
 - `ose-alert@test.service` posts to Slack.

@@ -184,7 +184,8 @@ def main():
               "after 2 failed runs since <!date^%d^" % 1794463286 in text, text)
         check("the time falls back to UTC for a client that cannot localise it",
               "|2026-11-12 08:00 UTC>" in text, text)
-        check("it links the run that succeeded", "%s/workflow/s1/executions/14" % url in text, text)
+        check("it names the workflow and the run that succeeded, with no link",
+              "Workflow ID: `s1`\nExecution ID: `14`" in text and "http" not in text, text)
         check("the failure is closed", saved()["s1"]["failure"] is None, out)
 
         code, out = run()
@@ -195,7 +196,7 @@ def main():
                             run_(18, "success", "2026-11-12T09:05:00.000Z")]
         code, out = run()
         check("a run is read by when it stopped, not by its id",
-              len(Fake.posted) == 1 and "/workflow/r1/executions/18" in Fake.posted[0]["text"], out)
+              len(Fake.posted) == 1 and "Workflow ID: `r1`\nExecution ID: `18`" in Fake.posted[0]["text"], out)
         check("one failed run is singular",
               Fake.posted and "after 1 failed run since" in Fake.posted[0]["text"], out)
 
@@ -216,7 +217,7 @@ def main():
         Fake.slack_ok = True
         code, out = run()
         check("the next run posts the recovery Slack refused",
-              code == 0 and len(Fake.posted) == 1 and "executions/19" in Fake.posted[0]["text"], out)
+              code == 0 and len(Fake.posted) == 1 and "Execution ID: `19`" in Fake.posted[0]["text"], out)
 
         Fake.runs["s1"].append(run_(23, "error", "2026-11-12T11:00:00.000Z"))
         before = saved()
@@ -247,23 +248,23 @@ def main():
         check("and nothing it read is forgotten", saved() == before, out)
         code, out = run()
         check("the next run posts the recovery from what the aborted runs left unread",
-              code == 0 and len(Fake.posted) == 1 and "executions/24" in Fake.posted[0]["text"], out)
+              code == 0 and len(Fake.posted) == 1 and "Execution ID: `24`" in Fake.posted[0]["text"], out)
 
         # Both workflows recover in one run, and Slack drops the second post.
         Fake.runs["s1"] += [run_(25, "error", "2026-11-12T13:00:00.000Z"),
                             run_(26, "success", "2026-11-12T13:10:00.000Z")]
         Fake.runs["r1"] += [run_(27, "error", "2026-11-12T13:00:00.000Z"),
                             run_(28, "success", "2026-11-12T13:10:00.000Z")]
-        Fake.drop_slack_for = "/workflow/r1/"
+        Fake.drop_slack_for = "Workflow ID: `r1`"
         code, out = run()
         Fake.drop_slack_for = None
         check("a post that breaks off exits 1 rather than a traceback",
               code == 1 and "Traceback" not in out and "could not reach Slack" in out, out)
         check("the recovery posted before it was kept", len(Fake.posted) == 1
-              and "executions/26" in Fake.posted[0]["text"] and saved()["s1"]["failure"] is None, out)
+              and "Execution ID: `26`" in Fake.posted[0]["text"] and saved()["s1"]["failure"] is None, out)
         code, out = run()
         check("the next run posts only the one that broke off",
-              code == 0 and len(Fake.posted) == 1 and "executions/28" in Fake.posted[0]["text"], out)
+              code == 0 and len(Fake.posted) == 1 and "Execution ID: `28`" in Fake.posted[0]["text"], out)
 
         Fake.runs["s1"].append(run_(29, "error", "2026-11-12T14:00:00.000Z"))
         before = saved()
@@ -302,7 +303,7 @@ def main():
         check("and the state is unchanged", saved() == before, out)
         code, out = run()
         check("once it can be saved the recovery posts once",
-              code == 0 and len(Fake.posted) == 1 and "executions/31" in Fake.posted[0]["text"], out)
+              code == 0 and len(Fake.posted) == 1 and "Execution ID: `31`" in Fake.posted[0]["text"], out)
         code, out = run()
         check("and never again", code == 0 and Fake.posted == [], out)
 

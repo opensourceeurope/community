@@ -598,7 +598,7 @@ Then add two lines to `~/.zprofile`, the file every login shell reads on
 macOS, so the shell startup file holds no secret:
 
 ```bash
-printf '\nexport N8N_API_URL="https://automation.opensourceeurope.org"\nexport N8N_API_KEY="$(cat ~/.n8n-api-key 2>/dev/null)"\n' >> ~/.zprofile && tail -3 ~/.zprofile
+printf '\nexport N8N_API_URL="http://localhost:5678"\nexport N8N_API_KEY="$(cat ~/.n8n-api-key 2>/dev/null)"\n' >> ~/.zprofile && tail -3 ~/.zprofile
 ```
 
 The `tail` shows the two lines as written. They name the file, not the key.
@@ -614,7 +614,9 @@ variables did not reach the server. `claude mcp list` in a terminal shows
 the same thing as a `Missing environment variable` warning next to the
 server.
 
-The URL is the instance base URL, without `/api/v1`. The key grants create,
+The URL is your end of the SSH tunnel, because the internet cannot reach the API.
+The tools work while [the tunnel](infra/README.md#opening-the-editor) is open, and
+report a refused connection while it is not. The key grants create,
 modify, and execute on an instance that sends applicant email. Treat it like
 the other secrets in this repository, and revoke it in the n8n UI when the
 workflows no longer need programmatic changes.

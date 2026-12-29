@@ -41,8 +41,8 @@ The key needs `execution:list` on top of the deploy's scopes, and the Slack bot
 token is the one alert-slack.sh reads, from ~/.slack-bot-token (mode 600). The
 channel is SLACK_CHANNEL from the compose .env.
 
-Reads the instance URL from N8N_API_URL, or builds it from N8N_HOST in the
-box's .env, and the API key from N8N_API_KEY, or from the file named by
+Reads the instance URL from N8N_API_URL, by default n8n's port on this box,
+and the API key from N8N_API_KEY, or from the file named by
 N8N_API_KEY_FILE, by default ~/.n8n-api-key. The same key the deploy uses.
 
     check-workflow-recovery.py [repo root]
@@ -176,13 +176,14 @@ def slack_time(stamp):
     return "<!date^%d^{date_short_pretty} {time}|%s>" % (moment.timestamp(), fallback)
 
 
-def message(base, name, workflow_id, failure, run):
+def message(name, workflow_id, failure, run):
     count = failure["count"]
     runs = "1 failed run" if count == 1 else "%d failed runs" % count
     return "\n".join([
         ":white_check_mark: *%s* recovered" % esc(name),
         "Succeeded %s after %s since %s" % (slack_time(ended(run)), runs, slack_time(failure["first_at"])),
-        "Execution: %s/workflow/%s/executions/%s" % (base, workflow_id, run["id"]),
+        "Workflow ID: `%s`" % esc(workflow_id),
+        "Execution ID: `%s`" % esc(run["id"]),
     ])
 
 
@@ -266,7 +267,7 @@ def main():
     root = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "..")
     path = state_path()
     try:
-        base = inactive.base_url(root)
+        base = inactive.base_url()
         key = inactive.read_key()
         names = watched(sync.load_exports(os.path.join(root, EXPORTS)))
         state = load_state(path)
@@ -308,7 +309,7 @@ def main():
             before = state.get(workflow["id"])
             state[workflow["id"]] = after
             save_state(path, state)
-            problem = post(slack[0], slack[1], message(base, workflow["name"], workflow["id"], *recovery))
+            problem = post(slack[0], slack[1], message(workflow["name"], workflow["id"], *recovery))
             if problem:
                 state[workflow["id"]] = before
                 save_state(path, state)

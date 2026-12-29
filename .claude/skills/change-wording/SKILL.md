@@ -94,7 +94,8 @@ deploys `main` to the live instance. The next real applicant reads the new text.
 
 Wait for the deploy, about ten minutes after the merge. Then, in your worktree,
 with `N8N_API_URL` and `N8N_API_KEY` set as "Providing the n8n API key to Claude
-Code" in `automation/README.md` describes:
+Code" in `automation/README.md` describes, and the tunnel open, as the `n8n-tunnel`
+skill describes:
 
 ```bash
 git fetch origin && git checkout --detach origin/main

@@ -464,6 +464,7 @@
       "Workflow failed": [
         {
           "workflow": {
+            "id": "abc123",
             "name": "apply 2 — AI review"
           },
           "execution": {

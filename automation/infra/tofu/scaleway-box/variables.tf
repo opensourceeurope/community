@@ -41,7 +41,7 @@ variable "dns_zone" {
 }
 
 variable "n8n_subdomain" {
-  description = "Admin hostname inside dns_zone: the n8n editor and the Open Collective webhook. Avoid naming it after n8n, since every certificate is published in Certificate Transparency logs."
+  description = "Admin hostname inside dns_zone: where Open Collective and Slack call n8n. Avoid naming it after n8n, since every certificate is published in Certificate Transparency logs."
   type        = string
   default     = "automation"
 }

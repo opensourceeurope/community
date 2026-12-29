@@ -186,6 +186,7 @@ env_file() {
       echo "EXECUTIONS_DATA_MAX_AGE=336"
       echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
       echo "N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)"
+      echo "OC_WEBHOOK_KEY=$(openssl rand -hex 32)"
     } >> "$env"
   )
   chmod 600 "$env"
@@ -256,7 +257,8 @@ next_steps() {
 
   1. Copy N8N_ENCRYPTION_KEY from $INFRA_DIR/.env into the password vault.
      Losing it makes every stored credential unrecoverable.
-  2. Open https://$N8N_HOST and create the owner account.
+  2. On your laptop, run automation/scripts/n8n-tunnel.sh --host $N8N_HOST,
+     open http://localhost:5678 and create the owner account.
   3. Create an n8n API key with workflow:list, workflow:read, workflow:create, workflow:update,
      dataTable:read and dataTableColumn:create, into ~/.n8n-api-key, mode 600. Then: bootstrap.sh units
   4. Write the Slack bot token into ~/.slack-bot-token, mode 600, and set
@@ -267,7 +269,7 @@ next_steps() {
      SLACK_DECIDERS in .env. The deploy refuses to run while any required
      value is empty.
   7. First workflow deploy: $INFRA_DIR/deploy.sh
-  8. Register the Open Collective webhooks.
+  8. Register the Open Collective webhooks, with OC_WEBHOOK_KEY from .env in the URL.
 EOF
 }
 

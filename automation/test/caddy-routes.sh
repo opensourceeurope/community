@@ -2,8 +2,9 @@
 # Runs the production Caddyfile in the production Caddy image, in front of a
 # stub that stands in for n8n and answers with the path it was asked for. Then
 # checks, path by path, what each hostname lets through: the applicant host
-# only the form, the admin host the machine endpoints openly and everything
-# else only with the editor password.
+# only the form, the admin host only the two webhooks, and neither one the
+# editor or the API. public-webhooks.py sends hostile requests at the webhooks
+# with a real n8n behind them.
 #
 # Needs Docker. Nothing here reaches the box.
 #
@@ -15,54 +16,28 @@ INFRA=$(cd "$HERE/../infra" && pwd)
 IMAGE=$(sed -n -E 's/^[[:space:]]*image:[[:space:]]*(caddy:[^[:space:]]+).*/\1/p' "$INFRA/docker-compose.yml" | head -n 1)
 [ -n "$IMAGE" ] || { echo "FAIL: no caddy image in docker-compose.yml"; exit 1; }
 
-# The committed gate must hold one real bcrypt hash for `ose`, never the
-# placeholder. Its cost stays at 12 or below: the password is long and random,
-# so a slow hash buys nothing, and every wrong guess costs the box that much CPU.
-AUTH="$INFRA/editor-auth.caddy"
-hashes=$(grep -c -E '^[[:space:]]+ose [$]2[aby][$][0-9]{2}[$][./A-Za-z0-9]{53}[[:space:]]*$' "$AUTH" || true)
-if [ "$hashes" -ne 1 ]; then
-  echo "FAIL: $AUTH holds no bcrypt hash for ose. Generate one as 'The editor gate' in automation/infra/README.md describes"
-  exit 1
-fi
-# One user and nothing else: a second line inside basic_auth would be a second
-# way in that nobody reviewed.
-users=$(sed -n '/^[[:space:]]*basic_auth/,/^[[:space:]]*}/p' "$AUTH" | grep -c -v -E '^[[:space:]]*(basic_auth|}|#|$)' || true)
-if [ "$users" -ne 1 ]; then
-  echo "FAIL: $AUTH has $users credential lines inside basic_auth. It must have exactly one, for ose"
-  exit 1
-fi
-cost=$(sed -n -E 's/^[[:space:]]+ose [$]2[aby][$]([0-9]{2})[$].*/\1/p' "$AUTH")
-if [ "$((10#$cost))" -gt 12 ]; then
-  echo "FAIL: the editor gate's bcrypt cost is $cost. Use --bcrypt-cost 10, so a flood of wrong guesses cannot load the box"
-  exit 1
-fi
-echo "ok   the committed editor gate holds one bcrypt hash, cost $cost"
-
 RUN="ose-caddy-routes-$$"
 WORK=$(mktemp -d)
 cleanup() {
-  docker rm -f -v "$RUN-proxy" "$RUN-n8n" >/dev/null 2>&1 || true
+  docker rm -f -v "$RUN-proxy" "$RUN-weak" "$RUN-n8n" >/dev/null 2>&1 || true
   docker network rm "$RUN" >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT
 
-PASSWORD=route-test-password
+KEY=$(printf "ab%.0s" {1..32})
 docker network create "$RUN" >/dev/null
 
 # The stand-in for n8n echoes the request line, so a test can see both that the
 # request got through and what the rewrite turned it into.
-printf ':5678 {\n\trespond "upstream {method} {uri} auth={header.Authorization}" 200\n}\n' > "$WORK/upstream.caddy"
+printf ':5678 {\n\trespond "upstream {method} {uri} auth={header.Authorization} cookie={header.Cookie}" 200\n}\n' > "$WORK/upstream.caddy"
 docker run -d --name "$RUN-n8n" --network "$RUN" --network-alias n8n \
   -v "$WORK/upstream.caddy:/etc/caddy/Caddyfile:ro" "$IMAGE" >/dev/null
 
-hash=$(docker run --rm "$IMAGE" caddy hash-password --algorithm bcrypt --bcrypt-cost 10 --plaintext "$PASSWORD")
-printf 'basic_auth {\n\tose %s\n}\n' "$hash" > "$WORK/editor-auth.caddy"
-
 docker run -d --name "$RUN-proxy" --network "$RUN" -p 127.0.0.1::443 \
   -e APPLY_HOST=apply.localhost -e N8N_HOST=admin.localhost -e ROOT_REDIRECT_HOST=root.localhost \
+  -e OC_WEBHOOK_KEY="$KEY" \
   -v "$INFRA/Caddyfile:/etc/caddy/Caddyfile:ro" \
-  -v "$WORK/editor-auth.caddy:/etc/caddy/editor-auth.caddy:ro" \
   -v "$INFRA/public:/srv/public:ro" "$IMAGE" >/dev/null
 PORT=$(docker port "$RUN-proxy" 443/tcp | head -n 1 | sed 's/.*://')
 
@@ -104,7 +79,9 @@ expect() {
   fi
 }
 
-AUTH=(-u "ose:$PASSWORD")
+OC=(-H "Content-Type: application/json")
+SLACK=(-H "Content-Type: application/x-www-form-urlencoded" -H "X-Slack-Request-Timestamp: 1700000000"
+  -H "X-Slack-Signature: v0=$(printf 'cd%.0s' {1..32})")
 
 echo "== the applicant host serves the form and nothing else"
 expect apply GET / 200 "upstream GET /form/apply-ose"
@@ -119,22 +96,53 @@ for p in /signin /setup /rest/settings /rest/login /api/v1/workflows /api/v1/doc
   expect apply GET "$p" 404
 done
 
-echo "== the admin host leaves machine endpoints open"
-expect admin POST /webhook/oc-events 200 "upstream POST /webhook/oc-events"
-expect admin GET /api/v1/workflows 200 "upstream GET /api/v1/workflows"
-expect admin GET /healthz 200 "upstream GET /healthz"
-expect admin GET "/form-waiting/42?signature=s" 200 "upstream GET /form-waiting/42"
-expect admin GET /form/apply-ose 200 "upstream GET /form/apply-ose"
+echo "== the admin host lets in the two webhooks, and n8n never sees the key"
+expect admin POST "/webhook/oc-events?key=$KEY" 200 "upstream POST /webhook/oc-events auth= cookie=" -- "${OC[@]}"
+expect admin POST "/webhook/oc-events?key=$KEY&x=1" 200 "upstream POST /webhook/oc-events auth= cookie=" -- \
+  "${OC[@]}" -H "Authorization: Bearer x" -H "Cookie: n8n-auth=x"
+expect admin POST /webhook/slack-interactions 200 "upstream POST /webhook/slack-interactions auth= cookie=" -- "${SLACK[@]}"
+expect admin POST "/webhook/slack-interactions?x=1" 200 "upstream POST /webhook/slack-interactions auth= cookie=" -- "${SLACK[@]}"
 
-echo "== and asks for the editor password everywhere else"
-for p in / /signin /setup /rest/settings /rest/login /rest/push /assets/index.js \
-  /webhook-test/x /home/workflows /api/v1 /apiv1 /webhooks /healthz/x; do
-  expect admin GET "$p" 401
+echo "== and nothing else, with or without what opens the webhooks"
+for p in / /signin /setup /rest/settings /rest/login /rest/push /assets/index.js /webhook-test/oc-events \
+  /webhook/x /webhook/oc-events/x /webhook/oc-events/ /webhook-waiting/1 /home/workflows /api/v1 /api/v1/workflows \
+  /api/v1/openapi.yml /healthz /healthz/readiness /metrics /mcp/x /form/apply-ose /form-test/apply-ose /static/og_image.png; do
+  expect admin GET "$p" 404
+  expect admin POST "$p?key=$KEY" 404 "" -- "${OC[@]}"
 done
-expect admin GET / 401 "" -- -u "ose:wrong-password"
-expect admin GET /signin 200 "upstream GET /signin" -- "${AUTH[@]}"
-expect admin POST /rest/login 200 "upstream POST /rest/login" -- "${AUTH[@]}"
-expect admin GET /rest/push 200 "upstream GET /rest/push" -- "${AUTH[@]}"
+expect admin POST /webhook/oc-events 404 "" -- "${OC[@]}"
+expect admin POST /webhook/slack-interactions 404
+for m in GET PUT DELETE OPTIONS PATCH; do
+  expect admin "$m" "/webhook/oc-events?key=$KEY" 404 "" -- "${OC[@]}"
+  expect admin "$m" /webhook/slack-interactions 404 "" -- "${SLACK[@]}"
+done
+for m in GET POST; do
+  expect admin "$m" "/form-waiting/42?signature=s" 307
+done
+where=$(curl -sk --max-time 10 --resolve "admin.localhost:$PORT:127.0.0.1" -o /dev/null -w '%{redirect_url}' "https://admin.localhost:$PORT/form-waiting/42?signature=s" || true)
+if [ "$where" = "https://apply.localhost/form-waiting/42?signature=s" ]; then
+  echo "ok   an old form link goes to the applicant host"
+else
+  fail "an old form link redirected to '$where'"
+fi
+
+echo "== an empty or weak key in .env opens nothing"
+for weak in "" short; do
+  docker run -d --name "$RUN-weak" --network "$RUN" -p 127.0.0.1::443 \
+    -e APPLY_HOST=apply.localhost -e N8N_HOST=admin.localhost -e ROOT_REDIRECT_HOST=root.localhost \
+    -e OC_WEBHOOK_KEY="$weak" -v "$INFRA/Caddyfile:/etc/caddy/Caddyfile:ro" "$IMAGE" >/dev/null
+  strong=$PORT
+  PORT=$(docker port "$RUN-weak" 443/tcp | head -n 1 | sed 's/.*://')
+  for _ in $(seq 1 30); do
+    [ "$(fetch apply GET /form/apply-ose | cut -c1-3)" = 200 ] && break
+    sleep 1
+  done
+  expect apply GET /form/apply-ose 200
+  expect admin POST "/webhook/oc-events?key=$weak" 404 "" -- "${OC[@]}"
+  expect admin POST /webhook/oc-events 404 "" -- "${OC[@]}"
+  PORT=$strong
+  docker rm -f -v "$RUN-weak" >/dev/null
+done
 
 echo "== a path that is not clean is refused on both hosts"
 # Caddy matches the cleaned path but forwards the raw one, so each of these
@@ -146,15 +154,9 @@ for p in "/webhook-test/x/../../form/x" "/mcp/x/../../form/x" "/form-test/x/../.
   expect admin GET "$p" 400
 done
 # An encoded slash with no dot segment cleans to an ordinary path, so it gets
-# that path's answer: closed on apply, gated on admin.
+# that path's answer, which is closed on both.
 expect apply GET "/webhook-test%2fx" 404
-expect admin GET "/webhook-test%2fx" 401
-
-echo "== the gate password never reaches n8n"
-expect admin GET /signin 200 "upstream GET /signin auth=" -- "${AUTH[@]}"
-expect admin GET /form/apply-ose 200 "upstream GET /form/apply-ose auth=" -- "${AUTH[@]}"
-expect admin GET /api/v1/workflows 200 "upstream GET /api/v1/workflows auth=Bearer x" -- -H "Authorization: Bearer x"
-expect admin GET /api/v1/openapi.yml 404
+expect admin GET "/webhook-test%2fx" 404
 
 echo "== the bare domain redirects to the website and reaches nothing else"
 for p in / "/about?x=1" /webhook/oc-events /form/apply-ose /api/v1/workflows; do
@@ -168,11 +170,11 @@ for p in / "/about?x=1" /webhook/oc-events /form/apply-ose /api/v1/workflows; do
 done
 
 echo "== the admin host logs webhook calls, and nothing else"
-expect admin POST /webhook/access-log-probe 200 "upstream POST /webhook/access-log-probe" -- "${AUTH[@]}"
+expect admin POST /webhook/access-log-probe 404
 LOG=/data/logs/webhook-access.log
 docker exec "$RUN-proxy" cat "$LOG" > "$WORK/access.log" 2>/dev/null || true
 probe=$(grep -c '"uri":"/webhook/access-log-probe"' "$WORK/access.log" || true)
-webhook=$(grep -c '"uri":"/webhook/oc-events"' "$WORK/access.log" || true)
+webhook=$(grep -c '"uri":"/webhook/oc-events[?]key=REDACTED' "$WORK/access.log" || true)
 if [ "$probe" -ge 1 ] && [ "$webhook" -ge 1 ]; then
   echo "ok   webhook calls are in $LOG"
 else
@@ -185,12 +187,11 @@ else
   fail "$LOG holds $other line(s) for paths other than /webhook/*"
   grep -v '"uri":"/webhook/' "$WORK/access.log" | head -n 3
 fi
-secret=$(printf 'ose:%s' "$PASSWORD" | base64)
-leaked=$(grep -c -F "$secret" "$WORK/access.log" || true)
+leaked=$(grep -c -F "$KEY" "$WORK/access.log" || true)
 if [ "$leaked" -eq 0 ]; then
-  echo "ok   the gate password is not in $LOG"
+  echo "ok   the webhook key is not in $LOG"
 else
-  fail "$LOG holds the gate password a browser sent"
+  fail "$LOG holds the webhook key"
 fi
 
 if [ "$failures" -gt 0 ]; then

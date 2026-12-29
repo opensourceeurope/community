@@ -35,6 +35,12 @@ jobs:
       - name: Run the Slack decision path in n8n
         run: python3 automation/test/slack-decision.py
 
+      # Sends real and hostile requests at the two public webhooks, through the real Caddy
+      # into this n8n, so a gap in the key, the signature check or the body limits, or a
+      # stranger's request that can fail a run and post an alert, fails here.
+      - name: Attack the public webhooks
+        run: python3 automation/test/public-webhooks.py
+
       # Runs apply 3b's screening and apply 6's sanctions gate with stand-ins for Open
       # Collective and OpenSanctions, so a partial answer that reads as clear, a legal name
       # that reaches Slack, or a clearance that outlives an edited name fails here.

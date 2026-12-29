@@ -72,6 +72,9 @@ run all --n8n-host admin.example.org --apply-host apply.example.org > /tmp/first
 pg=$(sed -n 's/^POSTGRES_PASSWORD=//p' "$ENV")
 key=$(sed -n 's/^N8N_ENCRYPTION_KEY=//p' "$ENV")
 [ "${#pg}" -eq 48 ] || fail "POSTGRES_PASSWORD is ${#pg} characters"
+webhook=$(sed -n 's/^OC_WEBHOOK_KEY=//p' "$ENV")
+[ "$(count '^OC_WEBHOOK_KEY=[0-9a-f]{64}$' "$ENV")" -eq 1 ] || fail "OC_WEBHOOK_KEY is ${#webhook} characters"
+[ "$(count "$webhook" /tmp/first.log)" -eq 0 ] || fail "the webhook key reached the output"
 [ "${#key}" -eq 64 ] || fail "N8N_ENCRYPTION_KEY is ${#key} characters"
 [ "$(count "$pg" /tmp/first.log)" -eq 0 ] || fail "the Postgres password reached the output"
 [ "$(count "$key" /tmp/first.log)" -eq 0 ] || fail "the encryption key reached the output"

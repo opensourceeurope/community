@@ -19,7 +19,8 @@ The following table lists the facts you need most often:
 | Checkout on the box | `~/community` on `main`, kept current by the deploy timer |
 | Compose directory | `~/community/automation/infra` |
 | Config | `~/community/automation/infra/.env` (mode 600, never committed) |
-| Admin URL | https://automation.opensourceeurope.org |
+| Webhook host | https://automation.opensourceeurope.org, for Open Collective and Slack only |
+| Editor | `http://localhost:5678` through [the SSH tunnel](#opening-the-editor) |
 | Applicant URL | https://apply.opensourceeurope.org |
 | Backups | `~/backups/n8n-*.sql.gz`, daily, 14 days. An encrypted copy in the `ose-n8n-backups` bucket at Scaleway `pl-waw`, 90 days |
 | Deploys | `ose-deploy.timer`, every 10 minutes, from `origin/main` |
@@ -32,6 +33,7 @@ The following table links each task to the section that covers it:
 | Task | Section |
 |---|---|
 | Install this from nothing, or a copy of it elsewhere | [First install](#first-install-from-nothing) |
+| Open the n8n editor | [Opening the editor](#opening-the-editor) |
 | Start, stop, look at logs | [Day to day](#day-to-day) |
 | Take or verify a backup | [Backup](#backup) |
 | Put a backup back | [Restore](#restore) |
@@ -91,7 +93,7 @@ whoever searches the vault later:
 - `OSE automation — n8n encryption key` (unrecoverable if lost)
 - `OSE automation — Postgres (n8n db)` (resettable)
 - `OSE automation — backup decryption key` (unrecoverable if lost: every dump in the bucket becomes unreadable)
-- `OSE automation — n8n editor gate` (replaceable: a new password and a pull request with its hash)
+- `OSE automation — Open Collective webhook key` (replaceable, see [The webhook key](#the-webhook-key))
 
 ## Variables this compose file needs
 
@@ -108,9 +110,10 @@ The following table lists the infra variables:
 
 | Variable | What it is |
 |---|---|
-| `N8N_HOST` | The admin hostname, `automation.opensourceeurope.org`: the editor and the Open Collective webhook. n8n builds `WEBHOOK_URL` and `N8N_EDITOR_BASE_URL` from it, and Caddy serves it as a TLS site. |
-| `APPLY_HOST` | The applicant hostname, `apply.opensourceeurope.org`, whose bare URL is the application form. See [Two hostnames](#two-hostnames). |
+| `N8N_HOST` | The admin hostname, `automation.opensourceeurope.org`: where Open Collective and Slack call. Caddy serves it as a TLS site, and it serves no editor. |
+| `APPLY_HOST` | The applicant hostname, `apply.opensourceeurope.org`, whose bare URL is the application form. n8n builds `WEBHOOK_URL` from it. See [Two hostnames](#two-hostnames). |
 | `ROOT_REDIRECT_HOST` | Optional. The bare domain Caddy redirects to `https://www.opensourceeurope.org`, `opensourceeurope.org` when unset. A copy of this setup sets its own. |
+| `OC_WEBHOOK_KEY` | The key in Open Collective's webhook URL, from `openssl rand -hex 32`. Only Caddy gets it. See [The webhook key](#the-webhook-key). |
 | `EXECUTIONS_DATA_PRUNE` | `true`. Without it n8n keeps the full payload of every execution forever. |
 | `EXECUTIONS_DATA_MAX_AGE` | Hours of execution history to keep: `336`, which is 14 days. That is long enough to debug what happened to an applicant. |
 | `POSTGRES_PASSWORD` | Password for the `n8n` role in the bundled Postgres, from `openssl rand -hex 24`. |
@@ -124,7 +127,7 @@ one n8n container serves both. The following table lists who uses each one:
 | Name | Who sees it | What it serves |
 |---|---|---|
 | `apply.opensourceeurope.org` | applicants | the Open Source Europe (OSE) application form, at the bare URL, and nothing else |
-| `automation.opensourceeurope.org` | you | the n8n editor behind [the editor gate](#the-editor-gate), and the Open Collective webhook endpoint |
+| `automation.opensourceeurope.org` | Open Collective and Slack | the two webhooks they call, and nothing else |
 
 The box also answers the organization's bare domain, `ROOT_REDIRECT_HOST`,
 with a permanent redirect to `https://www.opensourceeurope.org` and the same
@@ -133,11 +136,10 @@ n8n.
 
 The applicant's link is `https://apply.opensourceeurope.org`, with no
 `/form/...` path. n8n serves forms at `/form/<path>` and keeps the editor at
-`/`, so the bare URL is a Caddy rewrite of `/` alone. Page-to-page posts and
-assets keep their own paths and stay on the same hostname. That holds only
-while n8n's form pages use relative URLs. If an n8n upgrade makes them absolute
-and builds them from `N8N_HOST`, an applicant lands on `automation.` after page
-one, so check a form submission after an upgrade.
+`/`, so the bare URL is a Caddy rewrite of `/` alone. After page one, n8n sends
+the browser to an absolute link that it builds from `WEBHOOK_URL`, so the compose
+file sets that to the applicant hostname. `automation/test/public-webhooks.py`
+fails if page two is ever linked anywhere else.
 
 The admin name is not `n8n.` on purpose. Every hostname issued a certificate is
 published in Certificate Transparency logs, so a host named after its software
@@ -145,74 +147,108 @@ advertises what runs there.
 
 ### What each name lets through
 
-The database behind the editor holds every applicant's email address and the
-Open Collective host-admin token, so neither name passes every request from
-the internet to n8n. The Caddyfile sets a rule for each path, as the following
-table shows:
+The database behind n8n holds every applicant's email address and the Open
+Collective host-admin token, so the internet reaches neither the editor, nor
+n8n's login page, nor its API. The Caddyfile sets a rule for each path, as the
+following table shows:
 
 | Path | `apply.` | `automation.` |
 |---|---|---|
-| `/`, `/form/*`, `/form-waiting/*` | the form | open |
-| `/static/og_image.png` | served by Caddy | editor gate |
-| `/webhook/*` | 404 | open, for Open Collective |
-| `/api/v1/*` | 404 | open, for the deploy and your tools. The API key protects it |
-| `/healthz` | 404 | open, for the deploy |
-| everything else: the editor, `/signin`, `/rest/*`, `/webhook-test/*` | 404 | editor gate |
+| `/`, `/form/*` | the form | 404 |
+| `/form-waiting/*` | the form | redirects to `apply.` |
+| `/static/og_image.png` | served by Caddy | 404 |
+| `POST /webhook/oc-events` | 404 | open with [the webhook key](#the-webhook-key), for Open Collective |
+| `POST /webhook/slack-interactions` | 404 | open to a request signed the way Slack signs, which apply 6 then checks |
+| everything else: the editor, `/signin`, `/rest/*`, `/api/v1/*`, `/healthz` | 404 | 404 |
 | a path with `..`, an encoded `.` or `\`, `//` or `;` | 400 | 400 |
 
 The last row exists because Caddy matches the cleaned path but hands n8n the
 raw one. Without that row, `/webhook-test/x/../../form/x` would pass the
 `/form/*` rule and still reach n8n's test-webhook router. No real link or API
-call needs such a path. Caddy also removes the gate password from every request
-before n8n sees it, so a Webhook node can never record it.
+call needs such a path.
+
+Both webhooks take at most 256 KB. n8n keeps the body of each call for two
+weeks, so without a limit a stranger could fill the disk.
 
 `automation/test/caddy-routes.sh` runs the real Caddyfile in Docker and checks
-every row of this table. CI runs it on each pull request. A path a new n8n
-version adds is closed on both names until someone opens it here.
+every row of this table. `automation/test/public-webhooks.py` puts a real n8n
+behind it and sends both webhooks forged, stale, oversized and malformed
+requests. CI runs both on each pull request. A path a new n8n version adds is
+closed on both names until someone opens it here.
 
-### The editor gate
+### The webhook key
 
-Before a request reaches the editor or n8n's own login page, Caddy asks for a
-password. The browser shows its own small dialog: user `ose`, and the password
-from the vault entry `OSE automation — n8n editor gate`. It asks once per
-browser session, and then n8n's normal login follows.
+Open Collective signs nothing it sends, so a key in the webhook's URL proves
+that a call comes from it. Caddy checks the key and removes it, so n8n never
+sees it and the access log shows `REDACTED`. The key is `OC_WEBHOOK_KEY` in
+`.env`. It must be 64 characters of `0-9` and `a-f`, and Caddy refuses every
+call while it is anything else.
 
-The gate covers one case: a bug in n8n that skips n8n's login entirely. n8n
-has published several bugs of this kind. Such a bug needs a request to reach n8n,
-and without the gate password Caddy never passes one on. A long n8n password
-and two-factor login still matter, for everything else.
+`bootstrap.sh` generates the key on a new box. To set or replace it:
 
-The password is in the vault and nowhere else. Its bcrypt hash is in
-[`editor-auth.caddy`](editor-auth.caddy), in git. Storing the hash is safe for a
-long random password. A hash can check a password, but nobody can turn the hash
-back into the password. A
-change to the file reaches the box like any other, and the deploy restarts
-Caddy with it.
-
-To set or change it, on your own machine:
-
-1. Generate a password with the vault's generator: 32 characters or more,
-   random. Save it in the vault as `OSE automation — n8n editor gate` first, so
-   it exists before anything depends on it.
-2. Turn the password into a hash with the following command. Caddy asks for
-   the password without showing it, so the password never reaches the screen,
-   your shell history, or an argument list:
+1. Generate it on your own machine. The command prints nothing and puts the key
+   on the clipboard. Save it in the vault as
+   `OSE automation — Open Collective webhook key`:
 
    ```bash
-   docker run --rm -it caddy:2.11.7-alpine caddy hash-password --algorithm bcrypt --bcrypt-cost 10
+   openssl rand -hex 32 | tr -d '\n' | pbcopy
    ```
 
-   Only once it shows `Enter password:`, copy the password from the vault and
-   paste it, then again at `Confirm password:`. Copying the command after the
-   password would replace it on the clipboard. The output is one line starting
-   with `$2a$10$`.
-3. Put the hash in `editor-auth.caddy` in place of the old one, after `ose `,
-   in a pull request. The password itself never goes into git, a pull request
-   or a chat.
+2. Open `.env` on the box, paste the key after `OC_WEBHOOK_KEY=` on a line of
+   its own, and save with `Ctrl+O`, `Enter`, `Ctrl+X`:
 
-The cost is 10 on purpose. Every wrong guess makes the box compute one hash,
-and with a slow hash, many guesses at once would overload the box. A random password needs
-no slow hash to be safe. CI fails a hash with a cost above 12.
+   ```bash
+   ssh -t debian@{VPS_IP} 'nano ~/community/automation/infra/.env'
+   ```
+
+3. Check its shape, never its value. The command must print `1`:
+
+   ```bash
+   ssh debian@{VPS_IP} 'grep -c -E "^OC_WEBHOOK_KEY=[0-9a-f]{64}$" ~/community/automation/infra/.env'
+   ```
+
+4. When you replace a key that is in use, recreate Caddy, and expect
+   `Recreated`:
+
+   ```bash
+   ssh debian@{VPS_IP} 'cd ~/community/automation/infra && docker compose up -d caddy'
+   ```
+
+5. Put the new URL into each webhook on Open Collective, as
+   [Registering the Open Collective webhook](#registering-the-open-collective-webhook)
+   describes.
+
+Between steps 4 and 5 Open Collective's calls get a 404. None of them is lost,
+because the catch-up reads the same applications and decisions on its next
+sweep.
+
+## Opening the editor
+
+The editor and the API listen on the box itself, at `127.0.0.1:5678`, and an SSH
+tunnel brings that port to your machine. You need an SSH key the box accepts,
+loaded in your agent, and your own n8n account.
+
+1. In a terminal, from your checkout of this repository, run the following
+   command, and leave it running:
+
+   ```bash
+   automation/scripts/n8n-tunnel.sh
+   ```
+
+   The first time, SSH shows the box's fingerprint and asks whether to go on.
+   It is the box you already know by its IP address, so the fingerprint must
+   be the one in your `known_hosts` for that address.
+2. Once it prints `connected`, open `http://localhost:5678` in Chrome or Firefox
+   and log in. Safari does not keep n8n's login cookie on a plain `http` address.
+3. Press `Ctrl+C` in the terminal when you are done. That closes the tunnel.
+
+Your tools use the same address while the tunnel is open: `N8N_API_URL` is
+`http://localhost:5678`, as in
+[Providing the n8n API key to Claude Code](../README.md#providing-the-n8n-api-key-to-claude-code).
+
+To give someone else access, add their public key to
+`/home/debian/.ssh/authorized_keys`. That gives them the whole box and not only
+n8n, so do it only for a person who should have both.
 
 ## The form's link preview image
 
@@ -248,9 +284,10 @@ keeps the old image until that cache expires.
 ## Registering the Open Collective webhook
 
 Open Collective calls
-`https://automation.opensourceeurope.org/webhook/oc-events` when a Collective
+`https://automation.opensourceeurope.org/webhook/oc-events?key={KEY}` when a Collective
 applies to the host and when a host admin approves or rejects an application.
-The `apply 1a — intake` workflow serves that URL.
+The `apply 1a — intake` workflow serves that URL. `{KEY}` is
+[the webhook key](#the-webhook-key), from the vault.
 
 The webhook belongs on the `europe` host account. On Open Collective the slug
 `europe` is Open Source Europe, and it is the only account the automation
@@ -291,13 +328,14 @@ two ways:
 - Create the third webhook through the `createWebhook` GraphQL mutation.
   It needs a personal token with the `webhooks` scope from an admin of
   `europe`. Issue one for this, run the command in your own terminal, and
-  revoke the token afterwards:
+  revoke the token afterwards. `$TOKEN` holds the token and `$KEY` the webhook
+  key. Fill each with `read -rs`, so neither lands in your shell history:
 
   ```bash
   curl -s https://api.opencollective.com/graphql/v2 \
     -H 'Content-Type: application/json' \
     -H "Personal-Token: $TOKEN" \
-    -d '{"query":"mutation($w: WebhookCreateInput!) { createWebhook(webhook: $w) { id activityType webhookUrl } }","variables":{"w":{"account":{"slug":"europe"},"activityType":"COLLECTIVE_REJECTED","webhookUrl":"https://automation.opensourceeurope.org/webhook/oc-events"}}}'
+    -d '{"query":"mutation($w: WebhookCreateInput!) { createWebhook(webhook: $w) { id activityType webhookUrl } }","variables":{"w":{"account":{"slug":"europe"},"activityType":"COLLECTIVE_REJECTED","webhookUrl":"https://automation.opensourceeurope.org/webhook/oc-events?key='"$KEY"'"}}}'
   ```
 
   If the account has two-factor authentication, the API answers with a
@@ -342,11 +380,12 @@ decision arrives at all, because it asks the API for the status of every
 application still open in the data table.
 
 Nothing else needs configuring on either side. Open Collective sends no
-signature, and the endpoint accepts any POST, so intake never acts on a payload
-alone. A `collective.apply` delivery carries no application data and intake
+signature, so Caddy lets a delivery in by [the webhook key](#the-webhook-key), and
+intake still never acts on a payload alone. A `collective.apply` delivery carries no application data and intake
 re-fetches the pending applications. A decision delivery names the Collective,
 and intake confirms the decision with one API call for that Collective before
-writing anything. A forged or replayed delivery therefore changes nothing.
+writing anything. So even someone who learned the key could not record a decision
+that Open Collective does not confirm.
 
 After the first real delivery, open the execution list of
 `apply 1a — intake` and confirm the delivery arrived and wrote its row.
@@ -435,7 +474,7 @@ bucket already costs money. The following table lists the tools:
 | OpenTofu 1.8 or later | creating the backup bucket and the box, from [`tofu/`](tofu/) | `brew install opentofu`, or the OpenTofu install guide |
 | The Scaleway CLI, `scw` | `scw init` writes the API key to `~/.config/scw/config.yaml`, which OpenTofu reads, and `scw config get default-project-id` names the project that is billed | `brew install scw`, or the Scaleway CLI documentation |
 | `age` | generating the backup key pair with `age-keygen` | `brew install age` or `sudo apt-get install age` |
-| Docker, running | hashing the editor gate password, and every preview and node test | Docker Desktop, or Docker Engine on Linux |
+| Docker, running | every preview and node test | Docker Desktop, or Docker Engine on Linux |
 | An SSH key pair, loaded in `ssh-agent` | the bootstrap logs into the box with it, and every command on the box runs over it | `ssh-keygen -t ed25519`, then `ssh-add` |
 | Git and the `gh` CLI, signed in | the repository the box deploys from, and every change after | `brew install git gh`, then `gh auth login` |
 | Python 3.9 or newer | creating the data table with `create-data-table.py` after the script, and the checks. The standard library is enough | preinstalled on Debian. On macOS, `brew install python`, or the Xcode Command Line Tools |
@@ -522,10 +561,9 @@ The script ends with the steps it cannot do for you. Do them in this order:
 
 1. Copy `N8N_ENCRYPTION_KEY` from `.env` into the password vault. See
    [the encryption key section](#n8n_encryption_key-back-it-up-off-this-box-before-anything-else).
-2. On a copy of this setup, give the editor gate a password of your own, as
-   [The editor gate](#the-editor-gate) describes, and commit its hash to your
-   fork. The hash in this repository opens only OSE's box, so without your own
-   you cannot reach the admin URL. Then create the n8n owner account there.
+2. Open the tunnel, as in [Opening the editor](#opening-the-editor), and create
+   the n8n owner account. On a copy of this setup, pass your own hostname with
+   `--host {ADMIN_HOSTNAME}`.
 3. Create two n8n API keys. Your own key stays on your own machine, as
    [`automation/README.md`](../README.md#providing-the-n8n-api-key-to-claude-code)
    describes. The box's deploy key goes in `~/.n8n-api-key`, as in
@@ -599,8 +637,8 @@ docker compose logs n8n | grep -ci sqlite      # expect 0
 ```
 
 Then check the certificates and both hostnames from outside the box. The
-admin hostname must answer `200`, and the applicant hostname `404` until the
-form workflow is active:
+admin hostname must answer `404` always, because it serves only the webhooks,
+and the applicant hostname `404` until the form workflow is active:
 
 ```bash
 curl -sS -o /dev/null -w '%{http_code}\n' https://{ADMIN_HOSTNAME}/
@@ -653,9 +691,11 @@ Caddy keeps an access log of `/webhook/*` on the admin host, and of nothing
 else, in the `caddy_data` volume. When a decision on Open Collective never
 reached n8n, the log tells the two cases apart. No line at that time means Open
 Collective sent nothing. A line means the request arrived, and its status says
-what happened to it. Each line holds the caller's address, user agent,
-headers and query string, never the body. Caddy redacts only `Authorization`
-and `Cookie`, so a webhook caller must not put a secret in another header. The
+what happened to it: a 404 means Caddy refused it, usually because the key in the
+URL is missing or wrong. Each line holds the caller's address, user agent,
+headers and query string, never the body. Caddy redacts only `Authorization`,
+`Cookie` and the webhook key, so a webhook caller must not put a secret
+anywhere else. The
 file rolls at 5 MiB, and Caddy deletes old files after 30 days.
 
 After editing `.env`, `restart` is not enough. `docker compose restart` reuses
@@ -733,7 +773,7 @@ each changed path triggers:
 | Changed path | What the run does |
 |---|---|
 | `docker-compose.yml` | Checks the file, then runs `docker compose up -d` |
-| `Caddyfile`, `editor-auth.caddy` | Checks the file, then recreates the `caddy` container |
+| `Caddyfile` | Checks the file, then recreates the `caddy` container |
 | `systemd/*` | Copies each changed unit into `/etc/systemd/system/`, reloads systemd, and enables and starts each timer it copied |
 | `apt/*` | Installs `unattended-upgrades` if it is missing, then copies each changed file into `/etc/apt/apt.conf.d/` |
 | `public/*` | Nothing. The directory is mounted, so the pull alone makes it live |
@@ -763,6 +803,7 @@ without:
 - `AI_API_KEY`
 - `SLACK_CHANNEL`
 - `SMTP_FROM`
+- `OC_WEBHOOK_KEY`, which must also be 64 characters of `0-9` and `a-f`
 - `DRY_RUN_RECIPIENT`, while `DRY_RUN` is anything but `false`
 
 An empty one stops the run and names it, without printing any value.
@@ -785,7 +826,8 @@ matched the compose file.
 
 Every run waits up to two minutes for n8n's public API to answer, with the
 deploy key, before it reads the data table or syncs the workflows. A recreated
-n8n takes 30 to 60 seconds to boot, and until then Caddy answers 502. The run
+n8n takes 30 to 60 seconds to boot, and until then nothing answers. The run asks
+n8n on the box itself, at `http://127.0.0.1:5678`. The run
 may have restarted it itself, or unattended-upgrades may have restarted Docker
 and every container with it when it updated Docker's packages. The deploy unit
 `Wants` Docker rather than `Requires` it, so a Docker restart does not kill a
@@ -988,7 +1030,7 @@ decides in the n8n UI whether it runs.
 So that nobody forgets this decision, `ose-inactive-workflows.timer` runs
 [`check-inactive-workflows.py`](check-inactive-workflows.py) every hour. It
 lists each workflow that has an export and is inactive on the instance, with
-a link to it in the editor. While the list is not empty the unit fails, and
+its id. While the list is not empty the unit fails, and
 `ose-alert@` posts it to the alerts channel, once. It posts that every
 workflow is active again once none is left. A workflow that goes inactive while an alert
 is still open therefore posts nothing new, so run the check by hand after you
@@ -1525,9 +1567,8 @@ apply 1a or 1b then records the decision and sends the email, as for a
 decision made on Open Collective.
 
 Slack sends every click and dialog to `apply 6 — decision from Slack`, at
-`https://{N8N_HOST}/webhook/slack-interactions`. The admin host already lets
-`/webhook/*` through, so no Caddy change is involved. The webhook is public,
-and the signature keeps it safe. Before apply 6 reads anything else, it
+`https://{N8N_HOST}/webhook/slack-interactions`. The webhook is public, and the
+signature keeps it safe. Caddy turns away a request that carries none. Before apply 6 reads anything else, it
 refuses every request whose `X-Slack-Signature` does not match the app's
 signing secret, or whose timestamp is more than five minutes old.
 
@@ -2138,10 +2179,10 @@ stopped, so going back is a DNS change and nothing more.
    ```
 
    Then `rm ~/caddy-data.tgz` on the old box too. From your own machine, the
-   new box must answer `200` under the real name:
+   new box must answer `404` under the real name, with no certificate error:
 
    ```bash
-   curl -sS -o /dev/null -w '%{http_code}\n' --resolve {ADMIN_HOSTNAME}:443:{NEW_IP} https://{ADMIN_HOSTNAME}/healthz
+   curl -sS -o /dev/null -w '%{http_code}\n' --resolve {ADMIN_HOSTNAME}:443:{NEW_IP} https://{ADMIN_HOSTNAME}/
    ```
 
 6. Copy last night's dump to the new box and
@@ -2215,8 +2256,8 @@ and every timer catches up from its timestamps. Pick a quiet hour.
    records at the new IPv6 address. The bare domain matters to the website,
    not to the timers in the next step. The downtime ends as the old records
    expire.
-5. The timers call n8n by its hostname, so switch them on only once the new
-   box resolves both names to itself. `getent` prints each address once per
+5. Switch the timers on only once the new box resolves both names to itself, so
+   that nothing deploys to it before it serves the traffic. `getent` prints each address once per
    socket type, so each count must be above `0`, usually `3`:
 
    ```bash
@@ -2241,7 +2282,7 @@ and every timer catches up from its timestamps. Pick a quiet hour.
 
 The move worked when all of the following hold:
 
-- `https://{ADMIN_HOSTNAME}/healthz` answers `200`, and
+- `https://{ADMIN_HOSTNAME}/` answers `404` without a certificate error, and
   `https://{APPLY_HOSTNAME}` shows the form.
 - The n8n API lists the same active workflows as before.
 - A dry-run email reaches `DRY_RUN_RECIPIENT`, or a live one reaches its
@@ -2398,8 +2439,10 @@ watches, and the pipeline looks healthy from the outside while it does nothing.
 
 In the handler, an Error Trigger receives the failure, a Code
 node builds the message, and a Slack node posts it. The alert names the
-workflow that failed, the node inside it that threw, and the error text, then
-links to both the failed execution and the editor.
+workflow that failed, the node inside it that threw, and the error text, and
+ends with the workflow's id and the execution's id. Paste them into a coding
+agent, with [the tunnel](#opening-the-editor) open, to have it read the run. There
+is no link, because nobody could open one without the tunnel.
 
 A workflow that keeps failing posts in the channel once. Each later failure of
 the same workflow within 15 minutes of its previous alert replies in that
@@ -2459,7 +2502,8 @@ failed has a later run that succeeded, the script posts to `SLACK_CHANNEL`:
 ```text
 :white_check_mark: apply 1b — catch-up: fetch applications and decisions the webhook missed recovered
 Succeeded 12 Nov 08:00 after 2 failed runs since 12 Nov 06:01
-Execution: https://automation.opensourceeurope.org/workflow/{WORKFLOW_ID}/executions/{EXECUTION_ID}
+Workflow ID: {WORKFLOW_ID}
+Execution ID: {EXECUTION_ID}
 ```
 
 Slack shows both times in each reader's own timezone. One recovery closes every
