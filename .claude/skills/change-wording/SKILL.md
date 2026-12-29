@@ -104,7 +104,7 @@ git status --short automation/n8n
 ```
 
 It reads the live workflows into the exports and changes nothing on the instance.
-It has no `--help`: running it always exports. An empty `git status` means the
+An empty `git status` means the
 live instance runs exactly what was merged. Tell them it is live, or what differs.
 
 Without the API key you cannot check this. Say so rather than claim it is live. A

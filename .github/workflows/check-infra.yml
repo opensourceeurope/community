@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: shellcheck
-        run: shellcheck automation/infra/*.sh automation/test/*.sh
+        run: shellcheck automation/infra/*.sh automation/test/*.sh automation/scripts/*.sh .claude/hooks/*.sh .claude/scripts/*.sh
 
       - name: deploy.sh applies infra the way it should
         run: automation/test/deploy-infra.sh
@@ -34,6 +34,11 @@ jobs:
 
       - name: backup.sh encrypts before it uploads
         run: automation/test/backup-upload.sh
+
+      - name: backup-key.sh never leaves the box on a key the vault does not hold
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq age
+          automation/test/backup-key.sh
 
       - name: check 8 names every variable a workflow reads
         run: automation/test/check-workflows-env.sh

@@ -32,6 +32,18 @@ CC-BY-4.0, except `automation/`, which is MIT-licensed software.
   later pushes belong to no open pull request. Run `gh pr view <n> --json state`
   first, and open a new pull request rather than pushing into a merged one.
   Compare content, not commits.
+- Judge what the repository holds from `origin/main`, never from the shared main
+  checkout, which can be many commits behind. Fetch before you call a file
+  missing or stale.
+- Have a fresh agent try to break a change before you call it ready to merge. Give
+  it the diff and not your conclusion. The author's own tests share the author's
+  blind spots.
+- A pull request description says why and what changes. Leave out test logs and
+  open questions. Settle a question in the session.
+- Never name a real Collective in a commit, pull request, issue, or file. The
+  repository is public. Describe the shape of the case instead.
+- Never write that someone still has to confirm something unless they were asked.
+  Say what is known and what is untried.
 
 ## Handling secrets
 
@@ -44,6 +56,8 @@ CC-BY-4.0, except `automation/`, which is MIT-licensed software.
 - Set a secret where it is read, by a TTY prompt on the target host or an
   editor on the file, never through a pipeline you cannot see. A piped `read`
   that captures nothing writes an empty value and still reports success.
+- A key that only the vault holds is read back from the vault before anything
+  depends on it, as `automation/scripts/backup-key.sh` does.
 - Confirm by effect, not by echo, for example `docker compose up -d`
   printing `Recreated` rather than `Running`.
 - A secret must never be tracked by git. That is the hard rule. `.env`,
@@ -255,7 +269,7 @@ The following rules are specific to OSE and add to that skill:
 - The table reference in the workflows must always match the live table. Every
   data table node references `ose_applications` the same way, currently by name.
   A rename, a recreation, or a new reference mode must update every data table
-  node in every workflow, refresh the exports, and re-validate in one change. A
+  node in every export, and re-validate in one change. A
   half-updated reference fails silently.
 - A new form question lands in several places, not one. Storage nodes rebuild
   the answers object from hardcoded keys, so a page 2 field goes into
@@ -395,10 +409,10 @@ The following rules are specific to OSE and add to that skill:
   recreates it, and clearing timestamps alone leaves the address behind.
 - Email copy lives in `automation/emails/*.md` and is embedded verbatim in the
   sending workflow's render step. Change both in the same pull request, which
-  `check-workflows.py` check 10 enforces in both directions, and refresh every
-  changed workflow's export into `automation/n8n/` with
-  `automation/scripts/export-workflows.py`, which keeps node and key order for a
-  clean diff.
+  `check-workflows.py` check 10 enforces in both directions.
+- `automation/scripts/export-workflows.py` overwrites every export with the live
+  version, in the node and key order of the file. After a deploy, an empty
+  `git diff` from it proves that the instance runs `main`.
 - Name workflows `apply <step> — <what it does>`, long and descriptive, in
   pipeline order. A workflow that is not a step uses `ops — <what it does>`.
 - What an Open Collective webhook carries depends on its type.
@@ -438,16 +452,22 @@ The following rules are specific to OSE and add to that skill:
   - A follow-up that skips a started form, reminds someone still filling it in,
     or mails its unconfirmed contact address
 
-  `check-workflows.py` reads only the exports, so refresh them and run the
-  script locally before you push.
-- There is no staging. Editing an active workflow publishes it. The one n8n
-  instance is production, so a save is live before its pull request exists. The
-  pull request records the change but does not gate it. Never leave a workflow
-  saved in a state that would be wrong if a sweep fired that minute: give a
-  callee its trigger before a caller its hand-off, and write each workflow in
-  one atomic update. Refresh the exports in the same sitting. The deploy timer
-  restores the version from `main` within ten minutes, so merge the export first
-  or the edit vanishes.
+  `check-workflows.py` reads only the exports. Run it locally before you push.
+- Change a workflow in its export, never on the instance. There is no staging:
+  the one n8n instance is production, a save there is live at once, and the
+  deploy timer puts the version from `main` back within ten minutes. So edit
+  `automation/n8n/*.json` on a branch, with a script that asserts each text it
+  replaces occurs exactly once, and let the merge deploy it. An agent only reads
+  from the instance. Each merged state must be right if a sweep fires that
+  minute.
+- Name the output when a node reads another that can fail. `$('Node').first()`
+  follows the first connection it finds, and with an error output wired to the
+  same reader that can be the empty error branch. Write `first(0)`.
+  `automation/test/slack-decision.py` runs apply 6 with its real connections,
+  because no check of a single node sees this.
+- Static data from `$getWorkflowStaticData` is saved when a run ends, failed runs
+  included, but not when it is killed or started from the editor. Record that a
+  run succeeded, never that it started.
 - Never activate a workflow without asking. A new workflow is deployed
   inactive, and a changed one keeps the state it had. Activation is the user's
   explicit call, every time. A pull request that adds an export says so when it
@@ -470,7 +490,8 @@ the `new-instance` skill in `.claude/skills/` describes.
   says what output to expect, and waits for the pasted result. In the chat the
   command carries the real host when the agent knows it, from the outputs of
   the operator's local tofu state, so it runs as pasted. Only the repository
-  keeps `{VPS_HOST}`. Never a block
+  keeps `{VPS_HOST}`. The `operator-command` skill says how to write one that
+  works the first time. Never a block
   to paste into an open session, and never one ending in `exit`: a passphrase
   prompt swallows the paste, the rest runs on the laptop, and `exit` closes
   the operator's terminal.
@@ -510,6 +531,7 @@ the `new-instance` skill in `.claude/skills/` describes.
   forces a full apply, which recreates Caddy.
 - Run the infra tests before you push a change to a script.
   `automation/test/deploy-infra.sh`, `alert-slack.sh`, `backup-upload.sh`,
+  `backup-key.sh`,
   `check-workflows-env.sh`, `check-workflows-email.sh`, `check-workflows-ids.sh`,
   `check-workflows-follow-up.sh`,
   `check-workflows-sanctions.sh`, `check-n8n-version.py`, `check-env-drift.py`,

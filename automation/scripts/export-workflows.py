@@ -4,10 +4,15 @@
 Preserves each file's existing node order and per-node key order, so the diff shows what
 changed rather than how the API happened to order its response. Reads N8N_API_URL and
 N8N_API_KEY from the environment.
+
+It overwrites every export, so it stops when one has changes that are not committed.
+It takes no options but --help.
 """
 import collections
 import json
 import os
+import subprocess
+import sys
 import urllib.request
 import urllib.error
 
@@ -21,11 +26,12 @@ MAP = {
     "qWHuHamNdmvfrSRt": "ops-alert-on-failure.json",
     "VmIvEVoGXsD3zP85": "ops-weekly-digest.json",
     "8G9DRzhfQ4cVZTp6": "decide-from-slack.json",
+    "qLS8SRYrWnnXL4Ox": "sanctions-screening.json",
 }
 # An export the deploy has not created yet has no id. It waits here, and moves
 # into MAP in the pull request after the deploy creates it. check-workflows.py
 # check 11 fails an export that is in neither.
-NOT_YET_DEPLOYED = {"sanctions-screening.json"}
+NOT_YET_DEPLOYED = set()
 OUTDIR = "automation/n8n"
 
 
@@ -41,7 +47,22 @@ def ordered_like(new, old):
     return out
 
 
+def refuse_to_lose_work():
+    """Stop when an export has changes that git could not bring back."""
+    status = subprocess.run(["git", "status", "--porcelain", "--", OUTDIR],
+                            capture_output=True, text=True)
+    if status.returncode != 0:
+        raise SystemExit(f"cannot tell whether {OUTDIR} has uncommitted changes: {status.stderr.strip()}")
+    if status.stdout.strip():
+        raise SystemExit("these exports have uncommitted changes, and an export would overwrite them. "
+                         f"Commit them first:\n{status.stdout.rstrip()}")
+
+
 def main():
+    if sys.argv[1:]:
+        print(__doc__.strip())
+        raise SystemExit(0 if sys.argv[1:] in (["-h"], ["--help"]) else 2)
+    refuse_to_lose_work()
     base = os.environ["N8N_API_URL"].rstrip("/")
     key = os.environ["N8N_API_KEY"]
     for workflow_id, filename in MAP.items():
