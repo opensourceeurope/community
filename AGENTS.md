@@ -406,9 +406,9 @@ The following rules are specific to OSE and add to that skill:
   the application is re-fetched from the GraphQL API. `collective.approved` and
   `collective.rejected` carry `data.collective` (id, slug, name) and
   `data.host`. apply 1a picks the row by that slug and confirms with a single
-  API call for that Collective, never acting on the payload alone, because the
-  webhook is unauthenticated and its URL public. An event naming no Collective
-  matches no row, and the apply 1b sweep catches anything missed. Check a real
+  API call for that Collective, never acting on the payload alone, because Open
+  Collective signs nothing and only the key in the URL vouches for the caller. An
+  event naming no Collective matches no row, and the apply 1b sweep catches anything missed. Check a real
   webhook execution before writing a rule about the payload.
 - Never write adjacent closing braces inside a `{{ }}` expression. n8n ends
   the expression at the first `}}`, so space them (`} }`) in inline GraphQL or
@@ -515,25 +515,33 @@ the `new-instance` skill in `.claude/skills/` describes.
   `check-workflows-sanctions.sh`, `check-n8n-version.py`, `check-env-drift.py`,
   `check-inactive-workflows.py`,
   `check-workflow-recovery.py`, and `sync-workflows.py` stub every external
-  command. `automation/test/bootstrap-smoke.sh` and `caddy-routes.sh` need
-  Docker. CI runs all of them and `tofu validate`. Each test fails loudly when a
-  helper dies under `set -e`, because a silent stop reads as a pass.
+  command. `automation/test/bootstrap-smoke.sh`, `caddy-routes.sh`, and
+  `public-webhooks.py` need Docker. CI runs all of them and `tofu validate`. Each
+  test fails loudly when a helper dies under `set -e`, because a silent stop reads as a pass.
 - Back up off the box before a manual change to it. A change the deploy does not
   make, such as moving an existing box onto the timer, starts with a fresh dump
   and a verified off-box copy, as `automation/infra/README.md` describes. Local
   dumps share the database's disk.
 - Each hostname lets through only what its users need. The applicant host serves
-  the form paths and 404s the rest. The admin host leaves `/webhook/*`,
-  `/form/*`, `/form-waiting/*`, `/api/v1/*`, and `/healthz` open and puts
-  everything else, editor and login included, behind the gate in
-  `editor-auth.caddy`. The bare domain only redirects to the website and reaches
-  nothing. Opening a path changes the Caddyfile and
+  the form paths and 404s the rest. The admin host lets in two POST requests,
+  `/webhook/oc-events` with the key in `OC_WEBHOOK_KEY` and
+  `/webhook/slack-interactions` with a Slack signature, redirects
+  `/form-waiting/*` to the applicant host, and 404s the rest. The editor and the
+  API listen on `127.0.0.1:5678` on the box, and a person reaches them through
+  `automation/scripts/n8n-tunnel.sh`. The bare domain only redirects to the
+  website and reaches nothing. Opening a path changes the Caddyfile and
   `automation/test/caddy-routes.sh` in the same pull request, never a catch-all
   `handle`. Caddy matches the cleaned path but forwards the raw one, so
   `clean_path_only` refuses dot segments and encoded separators before any rule
-  runs. Keep it first in both sites. The gate's password is only in the vault
-  and its bcrypt hash in git. An agent never sees the password: the operator
-  generates it and hands over the hash.
+  runs. Keep it first in both sites.
+- A public webhook must survive a stranger. A request that fails a run posts an
+  alert, so the nodes before the check never throw on a malformed body. A new
+  webhook gets an authentication Caddy or its first nodes check, a body limit, and
+  hostile cases in `automation/test/public-webhooks.py`.
+- The operator opens the tunnel, never an agent, since it is an SSH login. When
+  the `n8n_*` tools or `export-workflows.py` report a refused connection, ask for
+  it with the `n8n-tunnel` skill. Alerts name a workflow id and an execution id
+  and never link to the editor, because nobody else could open the link.
 - Nothing that costs money is created without a yes to its price.
   `tofu/backup-storage/` and `tofu/scaleway-box/` are applied from the
   operator's laptop, and only after the operator says yes to the named

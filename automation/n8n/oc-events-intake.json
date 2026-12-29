@@ -33,7 +33,7 @@
                 "conditions": [
                   {
                     "id": "3c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f",
-                    "leftValue": "={{ $json.body.type }}",
+                    "leftValue": "={{ typeof ($json.body || {}).type === 'string' ? $json.body.type : '' }}",
                     "rightValue": "collective.apply",
                     "operator": {
                       "type": "string",
@@ -57,7 +57,7 @@
                 "conditions": [
                   {
                     "id": "4d5e6f7a-8b9c-4d0e-9f1a-3b4c5d6e7f8a",
-                    "leftValue": "={{ $json.body.type }}",
+                    "leftValue": "={{ typeof ($json.body || {}).type === 'string' ? $json.body.type : '' }}",
                     "rightValue": "collective.approved",
                     "operator": {
                       "type": "string",
@@ -81,7 +81,7 @@
                 "conditions": [
                   {
                     "id": "5e6f7a8b-9c0d-4e1f-8a2b-4c5d6e7f8a9b",
-                    "leftValue": "={{ $json.body.type }}",
+                    "leftValue": "={{ typeof ($json.body || {}).type === 'string' ? $json.body.type : '' }}",
                     "rightValue": "collective.rejected",
                     "operator": {
                       "type": "string",

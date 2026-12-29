@@ -74,7 +74,7 @@ The following table lists the module's variables:
 | `disk_gb` | `20` | Local SSD size in GB. `DEV1-S` allows at most 20, and a local volume cannot grow later |
 | `name` | `ose-n8n-automation` | Name shown in the Scaleway console |
 | `dns_zone` | none | Scaleway DNS zone of the two hostnames. Unset creates no records |
-| `n8n_subdomain` | `automation` | Admin hostname: the n8n editor and the Open Collective webhook. Avoid naming it after n8n, because every certificate is published in Certificate Transparency logs |
+| `n8n_subdomain` | `automation` | Admin hostname: where Open Collective and Slack call n8n. Avoid naming it after n8n, because every certificate is published in Certificate Transparency logs |
 | `apply_subdomain` | `apply` | Applicant hostname, whose bare URL serves the form |
 | `ipv6_address` | none | The box's IPv6 address for the `AAAA` records. It is known only once the box runs, so set it after the first apply and apply again |
 | `run_bootstrap` | `false` | Run `bootstrap.sh all` over SSH after creating the box. Needs `dns_zone` |

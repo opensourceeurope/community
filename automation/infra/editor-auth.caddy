@@ -1,14 +1,7 @@
-# COPYING: the hash below is OSE's. A copy replaces it with the hash of its
-# own password, or nobody reaches its editor.
-#
-# The editor gate the Caddyfile imports on the admin host. One user, `ose`,
-# and the bcrypt hash of a long random password. The password itself is in
-# the vault as "OSE automation — n8n editor gate" and nowhere else.
-#
-# To change it, generate a new password and its hash as "The editor password"
-# in automation/infra/README.md describes, and replace the hash below in a pull
-# request. The deploy restarts Caddy with it, and the old password stops
-# working.
+# Not used any more, and safe to delete in the next pull request. The Caddy
+# container from before the editor became private mounts this file. If it went in
+# the same deploy and that deploy stopped early, on a value missing from .env, a
+# restart of that container would fail, and the application form with it.
 basic_auth {
 	ose $2a$10$Ulbp8KkU8DDhyzZDkTE5CO7KhwHcB7f2rQHYNwLcveJYed6yRXDni
 }

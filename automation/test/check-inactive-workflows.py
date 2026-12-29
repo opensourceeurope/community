@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs automation/infra/check-inactive-workflows.py against a fake n8n
 workflow API on localhost: an exported workflow that is inactive fails the
-check and is named with its link, the error handler included, an active one,
+check and is named with its id, the error handler included, an active one,
 an archived one and a workflow with no export do not, a long list keeps its
 instruction in the lines the alert shows, the check leaves no __pycache__
 behind, and an unreachable API or a
@@ -11,6 +11,7 @@ ose-alert@ posts, so it has to stay within the 15 journal lines it shows.
     python3 automation/test/check-inactive-workflows.py
 """
 import http.server
+import importlib.util
 import json
 import os
 import shutil
@@ -18,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(os.path.dirname(HERE), "infra", "check-inactive-workflows.py")
@@ -102,12 +104,12 @@ def main():
                          live("x1", "a workflow nobody exported", False),
                          live("old", REVIEW, False, archived=True)])
         check("an inactive exported workflow exits 1", code == 1, out)
-        check("the report names it, its export, its creation date and its link",
-              "%s (ops-weekly-digest.json, created 2026-11-03) %s/workflow/d1" % (DIGEST, url) in out, out)
+        check("the report names it, its export, its creation date and its id",
+              "%s (ops-weekly-digest.json, created 2026-11-03), workflow ID d1" % DIGEST in out and "http" not in out, out)
         check("an inactive error handler is reported, since n8n only runs a published one",
-              "%s/workflow/h1" % url in out, out)
+              "workflow ID h1" in out, out)
         check("a workflow with no export is not reported", "nobody exported" not in out, out)
-        check("an archived copy is not reported", "/workflow/old" not in out, out)
+        check("an archived copy is not reported", "workflow ID old" not in out, out)
         check("the report fits the 15 lines the alert shows", len(out.strip().splitlines()) <= 11, out)
 
         # A first install creates every workflow inactive. The alert keeps the
@@ -133,11 +135,14 @@ def main():
         code, out = run([], {"N8N_API_KEY": "", "N8N_API_KEY_FILE": missing})
         check("a missing key file exits 2", code == 2 and "could not run" in out, out)
 
-        with open(os.path.join(root, "automation", "infra", ".env"), "w") as handle:
-            handle.write("N8N_HOST=127.0.0.1:%d\n" % server.server_port)
-        code, out = run([], {"N8N_API_URL": ""})
-        check("without N8N_API_URL it builds an https URL from N8N_HOST",
-              code == 2 and "https://127.0.0.1:%d" % server.server_port in out, out)
+        spec = importlib.util.spec_from_file_location("check_inactive", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        keep, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+        spec.loader.exec_module(module)
+        sys.dont_write_bytecode = keep
+        with unittest.mock.patch.dict(os.environ, {"N8N_API_URL": ""}):
+            check("without N8N_API_URL it asks n8n on this box",
+                  module.base_url() == "http://127.0.0.1:5678", module.base_url())
     finally:
         shutil.rmtree(root)
         server.shutdown()

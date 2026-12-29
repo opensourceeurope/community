@@ -132,6 +132,7 @@ write_env() {  # write_env [LINE ...]: a complete .env, each LINE replacing the 
     "AI_API_KEY=secret-ai-value"
     'SLACK_CHANNEL="#reviews"'
     "SMTP_FROM=Test <test@example.org>"
+    "OC_WEBHOOK_KEY=abababababababababababababababababababababababababababababababab"
     "DRY_RUN=true"
     "DRY_RUN_RECIPIENT=test@example.org"
   )
@@ -478,6 +479,31 @@ run "and the run after that touches nothing"
 exit_ok
 not_ran '^sudo '
 
+write_env "OC_WEBHOOK_KEY="
+run "an empty webhook key stops the run before anything changes"
+exit_failed
+out_has "OC_WEBHOOK_KEY"
+not_ran '^sync '
+
+write_env "OC_WEBHOOK_KEY=not-a-key"
+run "a webhook key Caddy would never accept stops the run, and is not printed"
+exit_failed
+out_has "OC_WEBHOOK_KEY"
+out_lacks "not-a-key"
+not_ran '^sync '
+write_env
+
+run "the public address a previous version exported is replaced by n8n on this box"
+exit_ok
+ran 'http://127\.0\.0\.1:5678/api/v1/workflows'
+not_ran 'https://automation\.example\.org'
+
+export N8N_API_URL=http://n8n.example.test
+run "an address set on purpose is kept"
+exit_ok
+ran 'http://n8n\.example\.test/api/v1/workflows'
+export N8N_API_URL=https://automation.example.org
+
 # deploy.sh changing in git: the run must continue as the new version. The
 # stand-in records how it was started.
 # shellcheck disable=SC2016  # the stand-in expands these when it runs, not now
@@ -490,14 +516,6 @@ run "a fast-forward that changes deploy.sh continues as the new version, without
 exit_ok
 ran '^reexec --no-pull REEXEC=1$'
 not_ran '^sync '
-
-change automation/infra/editor-auth.caddy "basic_auth {
-	ose new-hash
-}"
-run "a new editor gate hash validates then recreates caddy"
-exit_ok
-before "$VALIDATE" "$RECREATE_CADDY"
-not_ran "$UP_ALL"
 
 finished=true
 if [ "$failures" -gt 0 ]; then

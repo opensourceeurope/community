@@ -74,7 +74,7 @@ jobs:
       - name: bootstrap.sh builds a Debian 13 box and changes nothing the second time
         run: automation/test/bootstrap-smoke.sh
 
-      - name: Caddy serves applicants only the form, and the editor only behind its gate
+      - name: Caddy serves applicants only the form, and the internet no editor or API
         run: automation/test/caddy-routes.sh
 
   tofu:
