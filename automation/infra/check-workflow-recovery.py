@@ -84,15 +84,8 @@ sync = _load("sync_workflows", "sync-workflows.py")
 inactive = _load("check_inactive_workflows", "check-inactive-workflows.py")
 
 
-# urllib wraps a failure to connect in URLError, which sync.call reports as
-# "cannot reach", but not a reply that times out or breaks off halfway.
-DROPPED = (TimeoutError, ConnectionError, http.client.HTTPException)
-
-
 def unreachable(error):
     """An n8n that is down or restarting, rather than one refusing the key."""
-    if isinstance(error, DROPPED):
-        return True
     text = str(error)
     return text.startswith("cannot reach") or re.match(r"HTTP 5\d\d ", text) is not None
 
@@ -281,7 +274,7 @@ def main():
         live = [w for w in sync.list_workflows(base, key)
                 if w["name"] in names and not w.get("isArchived")]
         found = [(w, walk(state.get(w["id"]), executions(base, key, w["id"]))) for w in live]
-    except (sync.ApiError,) + DROPPED as exc:
+    except sync.ApiError as exc:
         if unreachable(exc):
             print("n8n did not answer, so nothing was read. The next run reads the same history: %s" % exc)
             return 0

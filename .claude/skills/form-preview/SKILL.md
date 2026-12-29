@@ -94,7 +94,11 @@ in it. This repository is public.
 
 The preview has the following limits:
 
-- `Form page 1` is the start page and cannot be previewed this way.
+- `Form page 1` is the start page and cannot be previewed this way. To see it, copy
+  that node alone into a workflow with a fixed id. In a container of the n8n image
+  that production runs, import it, publish it with `n8n publish:workflow`, and then
+  start n8n, with `WEBHOOK_URL` set to the address the browser uses. Then take a
+  screenshot of `/form/apply-ose`.
 - The script renders one page in isolation. It does not walk the branches,
   check that answers are stored, or run the persist nodes. Those need their own tests.
 - Fields come out empty unless the page itself sets `defaultValue`, as

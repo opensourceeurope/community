@@ -117,6 +117,15 @@ CHECKS = """\
    must match the stage that was read, and the reminder must prefer
    applicant_email over the unconfirmed address from the form. Applications
    whose form was started once got no reminder and no escalation at all.
+
+14. The system prompts in git are the ones in the workflows. Every section of every
+   *.system.md file in automation/prompts must be a template literal, word for
+   word after trimming, in a Code node. A file that opens with a "# " title
+   explains itself first, so only its "## " sections count, and any other file
+   is one section. The workflow uses only its own copy, so an edit to the file
+   alone changes nothing, and one to the node alone leaves the file and the
+   model tests that read it describing another prompt. It does not follow how
+   the node joins the sections, so review that by reading the node.
 """
 
 DATA_TABLE = "ose_applications"
@@ -979,6 +988,44 @@ def check_email_copy(workflows, problems, complete):
                         "for word" % file)
 
 
+# --- check 14 --------------------------------------------------------------
+
+TEMPLATE = re.compile(r"`((?:[^`\\]|\\.)*)`", re.S)
+
+
+def prompt_sections(text):
+    """(heading, body) for each part of a prompt file that reaches a model."""
+    if not text.startswith("# "):
+        return [("the whole file", text.strip())]
+    parts = re.split(r"^## (.+)\n", text, flags=re.M)[1:]
+    return [(heading, body.strip()) for heading, body in zip(parts[::2], parts[1::2])]
+
+
+def check_prompt_copy(workflows, problems, complete):
+    if not complete:
+        print("skipped check 14: it needs every export, to know no prompt is unused")
+        return
+    embedded = set()
+    for workflow in workflows.values():
+        for node in workflow.nodes:
+            if node.get("type") == CODE_TYPE:
+                code = (node.get("parameters") or {}).get("jsCode", "")
+                embedded.update(re.sub(r"\\([`$\\])", r"\1", t).strip() for t in TEMPLATE.findall(code))
+    paths = sorted(glob.glob(repo_file("prompts", "*.system.md")))
+    if not paths:
+        problems.append("automation/prompts: check 14 found no *.system.md file")
+    for path in paths:
+        name = "automation/prompts/" + os.path.basename(path)
+        with open(path) as handle:
+            sections = prompt_sections(handle.read())
+        if not sections:
+            problems.append("%s: check 14 found no '## ' section in it" % name)
+        for heading, body in sections:
+            if body not in embedded:
+                problems.append("%s: no Code node carries '%s' word for word, so the file "
+                                "and the prompt the model gets have drifted apart" % (name, heading))
+
+
 # --- driver ----------------------------------------------------------------
 
 # --- check 11 --------------------------------------------------------------
@@ -1080,6 +1127,7 @@ def main(argv):
     check_form_prefill_field(workflows, problems, complete)
     check_email_copy(workflows, problems, complete)
     check_id_map(workflows, problems, complete)
+    check_prompt_copy(workflows, problems, complete)
 
     for problem in problems:
         print(problem)

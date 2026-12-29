@@ -27,6 +27,7 @@ on the box. Call it directly to sync a checkout somewhere else.
 import argparse
 import collections
 import glob
+import http.client
 import importlib.util
 import json
 import os
@@ -69,10 +70,18 @@ def call(base, key, method, path, body=None):
         with urllib.request.urlopen(request, data, timeout=60) as response:
             text = response.read().decode("utf-8")
     except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", "replace")[:300]
+        # The body of an error can break off too, and the status still says enough.
+        try:
+            detail = error.read().decode("utf-8", "replace")[:300]
+        except (OSError, http.client.HTTPException) as broken:
+            detail = "the reply broke off: %s" % type(broken).__name__
         raise ApiError("HTTP %d on %s %s: %s" % (error.code, method, path, detail))
     except urllib.error.URLError as error:
         raise ApiError("cannot reach %s: %s" % (base, error.reason))
+    except (OSError, http.client.HTTPException) as error:
+        # urllib wraps a failure to connect, but not a reply that times out or
+        # breaks off halfway, as during a restart.
+        raise ApiError("cannot reach %s: %s: %s" % (base, type(error).__name__, error))
     try:
         return json.loads(text)
     except ValueError:

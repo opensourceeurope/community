@@ -47,6 +47,11 @@ jobs:
       - name: Run the sanctions screening and gate in n8n
         run: python3 automation/test/sanctions-screening.py
 
+      # Sends batches with one refused address to a fake mail server, so a send that stops
+      # the batch, and with it mails the others again on the next run, fails here.
+      - name: Refuse one address in a batch of emails
+        run: python3 automation/test/refused-email.py
+
       # Fails when a node that builds a Slack message or an email throws on its sample,
       # posts nothing for it, or has no sample in
       # automation/test/fixtures/message-preview.json, so the preview keeps covering

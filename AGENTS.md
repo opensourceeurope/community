@@ -210,6 +210,10 @@ The following rules are specific to OSE and add to that skill:
   Collective's public page, or a model. Fixed wording stays unescaped for its
   `*bold*` and emoji. Copy the shared `escapeSlack` helper, never a second
   spelling.
+- Never make a Collective's name the text of a Slack link. Slack turns a name with
+  a dot in it into a link to that domain, or warns that the link is suspicious.
+  Link a fixed word, such as "thread", and put the name beside it in a code span.
+  Block Kit Builder shows neither problem.
 - Every stage change replies in the application's Slack thread. apply 1a or 1b
   posts the parent, anchored by `slack_channel_id` and `slack_thread_ts` on the
   row. A stage without a reply is invisible to reviewers. A row without an
@@ -226,6 +230,15 @@ The following rules are specific to OSE and add to that skill:
   that drops those items first, as both intake workflows and apply 5 have.
   Otherwise the row records a post that never happened, and the sweep never
   retries it.
+- One refused address must not stop a batch of emails. A send node that throws
+  leaves the emails before it sent but not recorded, and the next run sends them
+  again. A send that can get several rows uses `onError: continueErrorOutput` and no
+  retry, which would resend the whole batch. `Fail the run if an email was refused`
+  fails the run once the other branches are done, so the alert still comes. List a
+  new send there and in `automation/test/refused-email.py`.
+- A continued send counts as sent only when its item has a `messageId`. n8n can put
+  a failed one on the success output, with an empty error or, without a credential,
+  with the input row. Filter on `messageId` before anything records or reports it.
 - The row is the record, and anything triggered directly also has a sweep.
   Workflows coordinate through the `ose_applications` data table, and hand-offs
   pass no data because the callee selects its own rows. apply 1a and 1b call
@@ -325,7 +338,10 @@ The following rules are specific to OSE and add to that skill:
   through the `.form-group.html` wrapper n8n renders around it. Verify anything
   beyond plain text by opening the page. `automation/scripts/form-preview.py`
   renders a page faithfully from a throwaway local container on the production
-  image. Saving without an error only proves n8n stored it.
+  image. Saving without an error only proves n8n stored it. n8n serves form pages
+  in a browser sandbox with no origin, so test a change to how pages submit or
+  redirect in a real browser, and with a page left open across the change. A
+  script of your own passes where the browser refuses.
 - The form's field labels are part of the emailed link. Prefill parameters are
   keyed on labels, so the invitation and reminder emails embed the page 1 label
   `Your collective's Open Collective URL`, percent-encoded. A rename silently
@@ -409,12 +425,21 @@ The following rules are specific to OSE and add to that skill:
   recreates it, and clearing timestamps alone leaves the address behind.
 - Email copy lives in `automation/emails/*.md` and is embedded verbatim in the
   sending workflow's render step. Change both in the same pull request, which
-  `check-workflows.py` check 10 enforces in both directions.
+  `check-workflows.py` check 10 enforces in both directions. Before a decision,
+  never write as if this application will be approved: "before we can process the
+  application", not "before we can approve it". Leave out a check that found
+  nothing. The `change-wording` skill has the rules for applicant text.
+- A system prompt lives in `automation/prompts/*.system.md` and in the node that
+  sends it. The workflow uses only its own copy. Change both together. Check 14
+  fails when the texts differ, but not when a node joins or picks them wrongly.
 - `automation/scripts/export-workflows.py` overwrites every export with the live
   version, in the node and key order of the file. After a deploy, an empty
   `git diff` from it proves that the instance runs `main`.
 - Name workflows `apply <step> — <what it does>`, long and descriptive, in
   pipeline order. A workflow that is not a step uses `ops — <what it does>`.
+- The Open Collective MCP lists queries and types but no mutations. A mutation it
+  does not find can still exist. Ask the public API, which needs no token, for
+  `{ __schema { mutationType { fields { name args { name } } } } }`.
 - What an Open Collective webhook carries depends on its type.
   `collective.apply` has `data: {}` and only the top-level `CollectiveId`, so
   the application is re-fetched from the GraphQL API. `collective.approved` and
@@ -447,6 +472,7 @@ The following rules are specific to OSE and add to that skill:
   - Model requests that skip redaction or read an address column
   - Email copy that differs from `automation/emails`
   - An export with no entry in the id map of `export-workflows.py`
+  - A model prompt that differs from `automation/prompts`
   - A sanctions screen that sends more than a legal name, or a
     model request that reads a `sanctions_` column
   - A follow-up that skips a started form, reminds someone still filling it in,
@@ -467,7 +493,12 @@ The following rules are specific to OSE and add to that skill:
   because no check of a single node sees this.
 - Static data from `$getWorkflowStaticData` is saved when a run ends, failed runs
   included, but not when it is killed or started from the editor. Record that a
-  run succeeded, never that it started.
+  run succeeded, never that it started. A save replaces the whole object, so of two
+  runs at once the last one wins. Sibling branches run from the top down, and the
+  lowest runs only when every branch above it finished without an error.
+- Nothing sensitive may be in the run when it reaches a Wait node, which stores the
+  run's data. Send nothing sensitive through the SSH node, which does not check
+  which server answers. Use HTTPS.
 - Never activate a workflow without asking. A new workflow is deployed
   inactive, and a changed one keeps the state it had. Activation is the user's
   explicit call, every time. A pull request that adds an export says so when it
@@ -511,7 +542,9 @@ the `new-instance` skill in `.claude/skills/` describes.
   merge. `deploy.sh` never edits `.env`, and a compose file naming a variable
   `.env` lacks stops the whole run. Say so in the pull request. Mark a
   non-secret variable `# box: must match` in `.env.example` when the box must
-  run its value, and `ose-env-drift.timer` alerts hourly until it does. A
+  run its value, and `ose-env-drift.timer` alerts until it does. Remove a marked
+  variable from the box only after the deploy that drops it. When a marked value changes, an alert
+  between the edit of `.env` and the deploy is expected and clears itself. A
   workflow reading a new `$env` variable needs it in the compose file and
   `.env.example` too, or CI fails. Read it as `$env.NAME`, because CI fails a
   `$env` use it cannot name, such as destructuring.
@@ -537,9 +570,9 @@ the `new-instance` skill in `.claude/skills/` describes.
   `check-workflows-sanctions.sh`, `check-n8n-version.py`, `check-env-drift.py`,
   `check-inactive-workflows.py`,
   `check-workflow-recovery.py`, and `sync-workflows.py` stub every external
-  command. `automation/test/bootstrap-smoke.sh`, `caddy-routes.sh`, and
-  `public-webhooks.py` need Docker. CI runs all of them and `tofu validate`. Each
-  test fails loudly when a helper dies under `set -e`, because a silent stop reads as a pass.
+  command. `automation/test/bootstrap-smoke.sh`, `caddy-routes.sh`,
+  `public-webhooks.py`, and `refused-email.py` need Docker. CI runs all of them and
+  `tofu validate`. Each test fails loudly when a helper dies under `set -e`, because a silent stop reads as a pass.
 - Back up off the box before a manual change to it. A change the deploy does not
   make, such as moving an existing box onto the timer, starts with a fresh dump
   and a verified off-box copy, as `automation/infra/README.md` describes. Local

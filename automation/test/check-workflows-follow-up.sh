@@ -15,7 +15,7 @@ failures=0
 
 fresh() {  # a copy of what the check reads
   rm -rf "$WORK/automation" && mkdir -p "$WORK/automation"
-  cp -R "$ROOT/automation/scripts" "$ROOT/automation/n8n" "$ROOT/automation/emails" \
+  cp -R "$ROOT/automation/scripts" "$ROOT/automation/n8n" "$ROOT/automation/emails" "$ROOT/automation/prompts" \
         "$ROOT/automation/infra" "$WORK/automation/"
   cp "$ROOT/automation/.env.example" "$WORK/automation/"
 }

@@ -216,6 +216,14 @@ Open Collective after its retries, about two minutes at most, so it ends
 before the next tick. The retry assumes the hourly `SWEEP_CRON` of production.
 With a shorter testing value, both schedules can start a sweep in the same
 minute while a failure is open.
+
+When an email does not go out, such as to an address the mail server refuses,
+`apply 1b` and `apply 3` still send and record every other email of the run. The
+run then fails, and the alert names the Collective whose email is missing. That
+email stays due, so each run that finds it due tries again and fails until it goes
+out. Two kinds stop earlier: a form reminder when the application is escalated, and
+a legal name reminder at the final call.
+
 Caddy's access log of `/webhook/*` shows whether a missed event ever reached
 the box. See "Day to day" in [`infra/README.md`](infra/README.md).
 
