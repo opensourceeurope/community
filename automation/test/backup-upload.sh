@@ -154,6 +154,19 @@ seed_expired_sealed() {
     touch -t "2020010${d}0000" "$DEST/n8n-2026-01-0${d}T000000Z.sql.gz.age"
   done
 }
+seed_leftovers() {
+  mkdir -p "$DEST"
+  echo x > "$DEST/n8n-2026-01-01T000000Z.sql.gz.part"
+  echo x > "$DEST/n8n-2026-01-01T000000Z.sql.gz.SUSPECT.age"
+  touch -t 202001010000 "$DEST"/n8n-*
+  echo x > "$DEST/n8n-2026-01-02T000000Z.sql.gz.age.part"
+}
+SEED=seed_leftovers run "leftovers of killed and refused runs go, a run in progress stays"
+[ "$rc" -eq 0 ] || fail "expected exit 0, got $rc"
+[ ! -e "$DEST/n8n-2026-01-01T000000Z.sql.gz.part" ] || fail "an old partial file is still there"
+[ ! -e "$DEST/n8n-2026-01-01T000000Z.sql.gz.SUSPECT.age" ] || fail "an expired suspect dump is still there"
+[ -e "$DEST/n8n-2026-01-02T000000Z.sql.gz.age.part" ] || fail "the partial file of a running backup was deleted"
+
 SEED=seed_expired_sealed run "expired encrypted dumps go, the newest stays"
 [ "$rc" -eq 0 ] || fail "expected exit 0, got $rc"
 [ ! -e "$DEST/n8n-2026-01-01T000000Z.sql.gz.age" ] || fail "the older expired dump is still there"

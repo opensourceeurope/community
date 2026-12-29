@@ -84,7 +84,10 @@ fi
 # Expired dumps go before the new one is written, so their space counts. The
 # newest dump always stays, so backups that keep failing never leave the box
 # with none.
-find "$DEST" \( -name 'n8n-*.sql.gz' -o -name 'n8n-*.sql.gz.age' \) -mtime +"$KEEP_DAYS" ! -path "$LAST" -delete
+find "$DEST" \( -name 'n8n-*.sql.gz' -o -name 'n8n-*.sql.gz.age' -o -name 'n8n-*.SUSPECT*' \) -mtime +"$KEEP_DAYS" ! -path "$LAST" -delete
+# A killed run cannot remove its own partial file, which may be readable. The hour
+# spares a run that is still writing, such as the one before an n8n upgrade.
+find "$DEST" -name 'n8n-*.part' -mmin +60 -delete
 
 room_for "$LAST_KIB" "the dump" || exit 1
 

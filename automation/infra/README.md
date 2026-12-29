@@ -1943,11 +1943,11 @@ warning, and the dumps stay only on the box, readable.
 
 Before a change to the box, or while the bucket is not set up, copy a fresh
 dump to your own machine and prove it arrived whole. On the box, take the dump
-and print its checksum:
+and print its checksum. `{DUMP_PATH}` is the file its `ok` line names:
 
 ```bash
 ~/community/automation/infra/backup.sh
-F=$(ls -t ~/backups/n8n-*.age | head -1); echo "$F"; sha256sum "$F"
+sha256sum {DUMP_PATH}
 ```
 
 On your own machine, copy that file and compare. The two checksums must match
@@ -1961,6 +1961,10 @@ scp "debian@{VPS_HOST}:{DUMP_PATH}" ~/ose-backups/
 shasum -a 256 ~/ose-backups/n8n-{STAMP}.sql.gz.age
 age -d -i {KEY_FILE} ~/ose-backups/n8n-{STAMP}.sql.gz.age | gunzip | grep -c '^CREATE TABLE'
 ```
+
+Without the settings for the bucket, the file ends in `.sql.gz` and is readable. Use
+`cat` in place of `age -d -i {KEY_FILE}`, and delete the copy when you no longer need
+it.
 
 ## Which backup to restore, when
 
@@ -2018,12 +2022,20 @@ docker compose exec -T postgres psql -U n8n -d postgres -c "DROP DATABASE n8n;"
 docker compose exec -T postgres psql -U n8n -d postgres -c "CREATE DATABASE n8n OWNER n8n;"
 ```
 
-Then load the dump from your own machine. `ON_ERROR_STOP` makes a load that fails
-halfway end with an error:
+Then load the dump from your own machine:
 
 ```bash
-age -d -i {KEY_FILE} n8n-{STAMP}.sql.gz.age | ssh debian@{VPS_HOST} 'gunzip | docker compose --project-directory ~/community/automation/infra exec -T postgres psql -U n8n -d n8n -q -v ON_ERROR_STOP=1'
+age -d -i {KEY_FILE} n8n-{STAMP}.sql.gz.age | ssh debian@{VPS_HOST} 'set -o pipefail; gunzip | docker compose --project-directory ~/community/automation/infra exec -T postgres psql -U n8n -d n8n -q -v ON_ERROR_STOP=1'
 ```
+
+Check that it worked before you go on. It must print no error, and `echo $?` right
+after it must print `0`. A wrong key or a file that was cut off fails here, and may
+have loaded only part of the data. In that case, drop and create the database again
+and repeat the load with a good file.
+
+A dump whose name ends in `.sql.gz` was written before the box had a key and is not
+encrypted. Load it with `cat` in place of `age -d -i {KEY_FILE}`, and delete your copy
+afterwards.
 
 On the box, start n8n again:
 
@@ -2078,10 +2090,10 @@ docker compose exec -T postgres psql -U n8n -d postgres -qc "CREATE DATABASE res
 ```
 
 From your own machine, with the dump and the key as in [Restore](#restore). It
-must print nothing:
+must print nothing, and `echo $?` right after it must print `0`:
 
 ```bash
-age -d -i {KEY_FILE} n8n-{STAMP}.sql.gz.age | ssh debian@{VPS_HOST} 'gunzip | docker compose --project-directory ~/community/automation/infra exec -T postgres psql -U n8n -d restoretest -q -v ON_ERROR_STOP=1 >/dev/null'
+age -d -i {KEY_FILE} n8n-{STAMP}.sql.gz.age | ssh debian@{VPS_HOST} 'set -o pipefail; gunzip | docker compose --project-directory ~/community/automation/infra exec -T postgres psql -U n8n -d restoretest -q -v ON_ERROR_STOP=1 >/dev/null'
 ```
 
 On the box again, compare and clean up:
@@ -2211,8 +2223,10 @@ and every timer catches up from its timestamps. Pick a quiet hour.
    cd ~/community/automation/infra
    docker compose stop n8n
    ./backup.sh
-   F=$(ls -t ~/backups/n8n-*.age | head -1); echo "$F"; sha256sum "$F"
+   sha256sum {DUMP_PATH}
    ```
+
+   `{DUMP_PATH}` is the file the `ok` line of `backup.sh` names.
 
 2. Copy the dump to your own machine. Run `shasum -a 256` on it there, and
    compare it with the old box's checksum character for character:
@@ -2233,10 +2247,11 @@ and every timer catches up from its timestamps. Pick a quiet hour.
    From your own machine, load it, with the key as in [Restore](#restore):
 
    ```bash
-   age -d -i {KEY_FILE} n8n-{STAMP}.sql.gz.age | ssh debian@{NEW_IP} 'gunzip | docker compose --project-directory ~/community/automation/infra exec -T postgres psql -U n8n -d n8n -q -v ON_ERROR_STOP=1'
+   age -d -i {KEY_FILE} n8n-{STAMP}.sql.gz.age | ssh debian@{NEW_IP} 'set -o pipefail; gunzip | docker compose --project-directory ~/community/automation/infra exec -T postgres psql -U n8n -d n8n -q -v ON_ERROR_STOP=1'
    ```
 
-   Then start n8n on the new box with `docker compose start n8n`.
+   It must print no error, and `echo $?` right after it must print `0`. Then start
+   n8n on the new box with `docker compose start n8n`.
 
    Then compare the counts with the old box:
 
