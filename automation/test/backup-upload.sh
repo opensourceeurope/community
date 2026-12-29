@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs automation/infra/backup.sh with docker, age and curl replaced by stubs,
-# and checks the off-box copy: skipped without a config, encrypted before it is
-# uploaded, credentials never in an argument list, and a failed upload that
+# and checks that with a config no readable dump ever reaches the disk, that old
+# readable ones are encrypted, and the off-box copy: skipped without a config, credentials never in an argument list, and a failed upload that
 # fails the run while the local dump stays. Nothing here reaches a bucket.
 #
 #   automation/test/backup-upload.sh
@@ -25,20 +25,16 @@ cat > "$BIN/docker" <<'EOF'
 echo "docker $*" >> "$STUB_LOG"
 echo "CREATE TABLE workflow_entity (id text);"
 head -c 30000 /dev/urandom | base64 | sed 's/^/-- /'
+exit "${STUB_DUMP_RC:-0}"
 EOF
 cat > "$BIN/age" <<'EOF'
 #!/usr/bin/env bash
 echo "age $*" >> "$STUB_LOG"
-out=""; in=""
-while [ $# -gt 0 ]; do
-  case "$1" in
-    -o) out="$2"; shift ;;
-    -r) shift ;;
-    *) in="$1" ;;
-  esac
-  shift
-done
-cp "$in" "$out"
+# What the disk holds while the dump streams through.
+ls "$DEST" | sed 's/^/on-disk /' >> "$STUB_LOG"
+[ "${STUB_AGE_RC:-0}" -eq 0 ] || exit "$STUB_AGE_RC"
+echo "sealed"
+cat
 EOF
 cat > "$BIN/curl" <<'EOF'
 #!/usr/bin/env bash
@@ -97,6 +93,7 @@ fail() {
 }
 count() { grep -c -E -e "$1" "$STUB_LOG" || true; }
 dumps() { find "$DEST" -name 'n8n-*.sql.gz' | wc -l | tr -d ' '; }
+leftovers() { find "$DEST" -name '*.part' | wc -l | tr -d ' '; }
 sealed() { find "$DEST" -name '*.age' | wc -l | tr -d ' '; }
 
 run "no config keeps the dump on the box"
@@ -109,19 +106,58 @@ run "no config keeps the dump on the box"
 write_config
 run "a config uploads an encrypted copy"
 [ "$rc" -eq 0 ] || fail "expected exit 0, got $rc"
-[ "$(count '^age -r age1testrecipient ')" -eq 1 ] || fail "not encrypted to the recipient"
+[ "$(count '^age -r age1testrecipient$')" -eq 1 ] || fail "not encrypted to the recipient"
 [ "$(count '^uploaded-existing .*\.sql\.gz\.age$')" -eq 1 ] || fail "the upload was not the encrypted file"
 [ "$(count 'aws-sigv4 aws:amz:pl-waw:s3 ')" -eq 1 ] || fail "not signed for pl-waw"
 [ "$(count 'https://ose-n8n-backups\.s3\.pl-waw\.scw\.cloud/n8n-.*\.sql\.gz\.age')" -eq 1 ] || fail "wrong object URL"
 [ "$(count "$SECRET")" -eq 0 ] || fail "the secret key reached an argument list"
 [ "$(grep -c -F "$SECRET" "$WORK/curl-config" || true)" -eq 1 ] || fail "the secret key did not reach curl on stdin"
-[ "$(sealed)" -eq 0 ] || fail "the encrypted copy was left behind"
-[ "$(dumps)" -eq 1 ] || fail "the local dump is gone"
+[ "$(sealed)" -eq 1 ] || fail "expected one encrypted dump on the box"
+[ "$(head -n 1 "$DEST"/n8n-*.age)" = sealed ] || fail "the dump on the box is not encrypted"
+[ "$(dumps)" -eq 0 ] || fail "a readable dump is on the box"
+[ "$(count '^on-disk .*\.sql\.gz$')" -eq 0 ] || fail "a readable dump was on the disk during the run"
+[ "$(leftovers)" -eq 0 ] || fail "a partial file was left behind"
+[ "$(grep -c -E ' ok .* 1 tables' "$WORK/out.log" || true)" -eq 1 ] || fail "the tables were not counted"
 
 STUB_CURL_RC=22 run "a failed upload fails the run and keeps the dump"
 [ "$rc" -ne 0 ] || fail "expected a non-zero exit"
-[ "$(dumps)" -eq 1 ] || fail "the local dump is gone"
-[ "$(sealed)" -eq 0 ] || fail "the encrypted copy was left behind"
+[ "$(sealed)" -eq 1 ] || fail "the local dump is gone"
+[ "$(dumps)" -eq 0 ] || fail "a readable dump is on the box"
+
+STUB_AGE_RC=1 run "a failed encryption fails the run and leaves nothing readable"
+[ "$rc" -ne 0 ] || fail "expected a non-zero exit"
+[ "$(dumps)$(sealed)$(leftovers)" = 000 ] || fail "a file was left behind"
+[ "$(count '^curl ')" -eq 0 ] || fail "uploaded something"
+
+STUB_DUMP_RC=1 run "a pg_dump that dies halfway leaves nothing that looks like a backup"
+[ "$rc" -ne 0 ] || fail "expected a non-zero exit"
+[ "$(dumps)$(sealed)$(leftovers)" = 000 ] || fail "a file was left behind"
+[ "$(count '^curl ')" -eq 0 ] || fail "uploaded a broken dump"
+
+seed_readable() {
+  mkdir -p "$DEST"
+  echo old | gzip > "$DEST/n8n-2026-01-01T000000Z.sql.gz"
+  touch -t "$(date +%Y%m%d)0000" "$DEST/n8n-2026-01-01T000000Z.sql.gz"
+  touch -r "$DEST/n8n-2026-01-01T000000Z.sql.gz" "$WORK/seed-time"
+}
+SEED=seed_readable run "readable dumps from before are encrypted and keep their date"
+[ "$rc" -eq 0 ] || fail "expected exit 0, got $rc"
+[ "$(dumps)" -eq 0 ] || fail "a readable dump is still on the box"
+[ "$(sealed)" -eq 2 ] || fail "expected the old dump and the new one, encrypted"
+old="$DEST/n8n-2026-01-01T000000Z.sql.gz.age"
+if [ "$old" -nt "$WORK/seed-time" ] || [ "$old" -ot "$WORK/seed-time" ]; then fail "the old dump lost its date"; fi
+
+seed_expired_sealed() {
+  mkdir -p "$DEST"
+  for d in 1 2; do
+    echo x > "$DEST/n8n-2026-01-0${d}T000000Z.sql.gz.age"
+    touch -t "2020010${d}0000" "$DEST/n8n-2026-01-0${d}T000000Z.sql.gz.age"
+  done
+}
+SEED=seed_expired_sealed run "expired encrypted dumps go, the newest stays"
+[ "$rc" -eq 0 ] || fail "expected exit 0, got $rc"
+[ ! -e "$DEST/n8n-2026-01-01T000000Z.sql.gz.age" ] || fail "the older expired dump is still there"
+[ "$(sealed)" -eq 2 ] || fail "expected the newest old dump and the new one"
 
 chmod 644 "$WORK/backup.env"
 run "a readable config is refused"
@@ -133,7 +169,7 @@ sed -i.bak '/BACKUP_AGE_RECIPIENT/d' "$WORK/backup.env"
 run "a missing setting is named"
 [ "$rc" -ne 0 ] || fail "expected a non-zero exit"
 [ "$(grep -c 'missing: BACKUP_AGE_RECIPIENT' "$WORK/out.log" || true)" -eq 1 ] || fail "the error does not name the setting"
-[ "$(count '^curl ')" -eq 0 ] || fail "uploaded without a recipient"
+[ "$(count '^(curl|docker) ')" -eq 0 ] || fail "dumped or uploaded without a recipient"
 
 rm -f "$WORK/backup.env"
 case_name="a root-owned log does not stop the backup"
@@ -192,12 +228,11 @@ MIN_FREE_MB=1g run "a MIN_FREE_MB that is not a number is refused"
 [ "$(grep -c 'whole number of MiB' "$WORK/out.log" || true)" -eq 1 ] || fail "the error does not say why"
 
 write_config
-MIN_FREE_MB=1 STUB_FREE_KIB=99999999 STUB_FREE_KIB_LATER=100 run "too little space to encrypt keeps the dump and fails"
-[ "$rc" -ne 0 ] || fail "expected a non-zero exit"
-[ "$(count '^(age|curl) ')" -eq 0 ] || fail "encrypted or uploaded with no room"
-[ "$(dumps)" -eq 1 ] || fail "the local dump is gone"
-[ "$(sealed)" -eq 0 ] || fail "an encrypted copy was left behind"
-[ "$(grep -c 'no copy left this box' "$WORK/out.log" || true)" -eq 1 ] || fail "the error does not say the copy stayed"
+SEED=seed_readable MIN_FREE_MB=1 STUB_FREE_KIB=99999999 STUB_FREE_KIB_LATER=100 run "too little space to encrypt an old dump keeps it and warns"
+[ "$rc" -eq 0 ] || fail "expected exit 0, got $rc"
+[ "$(dumps)" -eq 1 ] || fail "the old dump is gone"
+[ "$(sealed)" -eq 1 ] || fail "the new dump is missing"
+[ "$(grep -c 'still readable' "$WORK/out.log" || true)" -eq 1 ] || fail "no warning about the readable dump"
 rm -f "$WORK/backup.env"
 
 finished=true

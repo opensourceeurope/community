@@ -21,7 +21,7 @@ The following table lists the facts you need most often:
 | Config | `~/community/automation/infra/.env` (mode 600, never committed) |
 | Admin URL | https://automation.opensourceeurope.org |
 | Applicant URL | https://apply.opensourceeurope.org |
-| Backups | `~/backups/n8n-*.sql.gz`, daily, 14 days. An encrypted copy in the `ose-n8n-backups` bucket at Scaleway `pl-waw`, 90 days |
+| Backups | `~/backups/n8n-*.sql.gz.age`, daily, encrypted, 3 days. The same file in the `ose-n8n-backups` bucket at Scaleway `pl-waw`, 90 days |
 | Deploys | `ose-deploy.timer`, every 10 minutes, from `origin/main` |
 | Failure alerts | the reviewers' Slack channel, from `ose-alert@.service` |
 
@@ -1783,9 +1783,16 @@ becomes another copy to protect.
 
 ## Backup
 
-A dump is the whole database written out as one compressed SQL file,
-`n8n-{STAMP}.sql.gz` in `~/backups/`. Restoring means feeding that file back to
-Postgres.
+A dump is the whole database written out as one compressed and encrypted SQL
+file, `n8n-{STAMP}.sql.gz.age` in `~/backups/`. Restoring means decrypting that
+file on your own machine and feeding it back to Postgres.
+
+The box encrypts the dump while it writes it, so no readable copy ever reaches
+the disk, and it cannot open the file again. Only the key in the vault entry
+`OSE automation — backup decryption key` can. Losing that key loses every backup.
+A box without [the settings for the copy off the box](#the-copy-off-the-box) has
+no key to encrypt to, so it writes a readable `n8n-{STAMP}.sql.gz` and warns. Once
+it has them, the next run encrypts the readable dumps it finds.
 
 n8n's own tables (workflows, credentials, and execution history) and the
 `ose_applications` data table live in the same Postgres database. So one
@@ -1805,14 +1812,15 @@ volume in the console. Scaleway bills a snapshot by the GB until you delete it.
 behind. It fails in any of the following cases:
 
 - The dump is under 10 KiB.
-- The dump fails the gzip integrity check.
+- `pg_dump`, the compression, or the encryption fails.
+- The settings file exists but names no key to encrypt to.
 - The dump contains no `CREATE TABLE`.
-- Writing the dump, or its encrypted copy, would leave less than `MIN_FREE_MB`
+- Writing the dump would leave less than `MIN_FREE_MB`
   free on the disk, 1024 by default. Postgres shares that disk. The size of the
   newest dump stands in for the next one, so the first dump on an empty
   directory is checked against the headroom alone.
 
-It keeps 14 days of dumps on the box. It deletes expired ones before it writes
+It keeps 3 days of dumps on the box, and the bucket keeps 90. It deletes expired ones before it writes
 a new one, but never the newest, so backups that keep failing never leave the
 box with none. To take one by hand, run:
 
@@ -1839,23 +1847,21 @@ history longer than the journal does. A failed backup posts to Slack, as in
 
 Dumps contain applicant personal data. `ose_applications` holds applicant
 email addresses and the free text of their form answers, so every dump carries
-both. That is why the copy off the box is encrypted, and why any other copy has
-to be.
+both. That is why it is encrypted, and why a decrypted copy never stays on a disk.
 
 ### The copy off the box
 
 A backup that exists only on the machine it protects does not survive that
-machine. After the checks in [Backup](#backup) pass, `backup.sh` encrypts the dump with `age`
-and uploads it to a Scaleway Object Storage bucket in Warsaw (`pl-waw`), in a
+machine. After the checks in [Backup](#backup) pass, `backup.sh` uploads the encrypted
+dump to a Scaleway Object Storage bucket in Warsaw (`pl-waw`), in a
 project of its own with a write-only key. It survives losing the box. It does
 not survive losing the Scaleway account or the whole region, because the box
 lives there too. The local dump is written first and kept either way, so a
 failed upload costs the off-box copy and nothing else. It fails the run, which
 posts an alert.
 
-The dump is encrypted before it leaves the box, so the bucket holds nothing
-readable. The private key exists only in the password vault, as
-`OSE automation — backup decryption key`.
+The bucket holds the same encrypted file as the box, so nothing in it is
+readable.
 
 The upload key can create objects and cannot delete them. Writing over an
 existing name would also delete the old object, so the bucket keeps every
@@ -1931,7 +1937,7 @@ To set it up, follow the steps in order:
    delete `~/ose-backup.key`, because the vault holds it.
 
 Without `~/.config/ose-backup/backup.env`, the script skips the upload with a
-warning and the dumps stay only on the box.
+warning, and the dumps stay only on the box, readable.
 
 ### Take a verified copy by hand
 
@@ -1941,21 +1947,20 @@ and print its checksum:
 
 ```bash
 ~/community/automation/infra/backup.sh
-F=$(ls -t ~/backups/n8n-*.sql.gz | head -1); echo "$F"; sha256sum "$F"
+F=$(ls -t ~/backups/n8n-*.age | head -1); echo "$F"; sha256sum "$F"
 ```
 
 On your own machine, copy that file and compare. The two checksums must match
-character for character, and the table count must match the `ok` line:
+character for character, and the table count must match the `ok` line.
+`{KEY_FILE}` holds the backup decryption key from the vault, mode 600. Delete it
+afterwards:
 
 ```bash
 mkdir -p ~/ose-backups && chmod 700 ~/ose-backups
 scp "debian@{VPS_HOST}:{DUMP_PATH}" ~/ose-backups/
-shasum -a 256 ~/ose-backups/n8n-*.sql.gz
-gunzip -c ~/ose-backups/n8n-*.sql.gz | grep -c '^CREATE TABLE'
+shasum -a 256 ~/ose-backups/n8n-{STAMP}.sql.gz.age
+age -d -i {KEY_FILE} ~/ose-backups/n8n-{STAMP}.sql.gz.age | gunzip | grep -c '^CREATE TABLE'
 ```
-
-The copy holds applicant addresses and form answers in the clear, so delete it
-once the bucket holds an encrypted copy of the same day.
 
 ## Which backup to restore, when
 
@@ -1979,13 +1984,20 @@ The following constraints hold in every row:
 
 ## Restore
 
-A dump from the bucket is encrypted. Download it in the Scaleway console, then
-decrypt it with the key from the vault. Write the key to a file only for the
-restore, and delete it afterwards:
+The key that opens a dump stays off the box, so you decrypt on your own machine
+and stream the result to Postgres over SSH. No readable copy touches a disk on
+either side. You need `age` (`brew install age` on macOS), the dump, and the key:
 
-```bash
-age -d -i {KEY_FILE} -o n8n-{STAMP}.sql.gz n8n-{STAMP}.sql.gz.age
-```
+1. Write the key from the vault entry `OSE automation — backup decryption key`
+   into a file with mode 600. It is `{KEY_FILE}` in the following commands.
+   Delete it after the restore.
+2. Get the dump onto your machine. A recent one is on the box:
+
+   ```bash
+   scp "debian@{VPS_HOST}:backups/n8n-{STAMP}.sql.gz.age" .
+   ```
+
+   An older one is in the bucket. Download it in the Scaleway console.
 
 > [!CAUTION]
 > The following commands drop the live `n8n` database, with every workflow,
@@ -2004,7 +2016,18 @@ cd ~/community/automation/infra
 docker compose stop n8n
 docker compose exec -T postgres psql -U n8n -d postgres -c "DROP DATABASE n8n;"
 docker compose exec -T postgres psql -U n8n -d postgres -c "CREATE DATABASE n8n OWNER n8n;"
-gunzip -c n8n-{STAMP}.sql.gz | docker compose exec -T postgres psql -U n8n -d n8n
+```
+
+Then load the dump from your own machine. `ON_ERROR_STOP` makes a load that fails
+halfway end with an error:
+
+```bash
+age -d -i {KEY_FILE} n8n-{STAMP}.sql.gz.age | ssh debian@{VPS_HOST} 'gunzip | docker compose --project-directory ~/community/automation/infra exec -T postgres psql -U n8n -d n8n -q -v ON_ERROR_STOP=1'
+```
+
+On the box, start n8n again:
+
+```bash
 docker compose start n8n
 docker compose logs -f n8n
 ```
@@ -2047,13 +2070,23 @@ docker compose up -d n8n
 ### Rehearse it without risking the live database
 
 Restore into a scratch database instead of over the real one. It takes a minute
-and proves the dump loads:
+and proves that the dump loads and that the vault's key opens it. On the box:
 
 ```bash
 cd ~/community/automation/infra
-LATEST=$(ls -t ~/backups/n8n-*.sql.gz | head -1)
 docker compose exec -T postgres psql -U n8n -d postgres -qc "CREATE DATABASE restoretest OWNER n8n;"
-gunzip -c "$LATEST" | docker compose exec -T postgres psql -U n8n -d restoretest -q 2>&1 | grep -iE '^ERROR' | sort -u
+```
+
+From your own machine, with the dump and the key as in [Restore](#restore). It
+must print nothing:
+
+```bash
+age -d -i {KEY_FILE} n8n-{STAMP}.sql.gz.age | ssh debian@{VPS_HOST} 'gunzip | docker compose --project-directory ~/community/automation/infra exec -T postgres psql -U n8n -d restoretest -q -v ON_ERROR_STOP=1 >/dev/null'
+```
+
+On the box again, compare and clean up:
+
+```bash
 # the two table counts should match
 for db in restoretest n8n; do
   echo -n "$db: "
@@ -2063,8 +2096,7 @@ done
 docker compose exec -T postgres psql -U n8n -d postgres -qc "DROP DATABASE restoretest;"
 ```
 
-For a dump from the bucket, decrypt it first as in [Restore](#restore). A
-restore only produces a working instance under the `N8N_ENCRYPTION_KEY` the
+A restore only produces a working instance under the `N8N_ENCRYPTION_KEY` the
 dump was taken with. Under any other key the credentials are in the database
 but unreadable.
 
@@ -2144,9 +2176,9 @@ stopped, so going back is a DNS change and nothing more.
    curl -sS -o /dev/null -w '%{http_code}\n' --resolve {ADMIN_HOSTNAME}:443:{NEW_IP} https://{ADMIN_HOSTNAME}/healthz
    ```
 
-6. Copy last night's dump to the new box and
+6. Take last night's dump and
    [rehearse the restore](#rehearse-it-without-risking-the-live-database)
-   there. It loads into a scratch database, which n8n never reads.
+   on the new box. It loads into a scratch database, which n8n never reads.
 7. Prove the new box can send mail through the relay. Scaleway blocks outbound
    SMTP unless the security group allows it and the account is cleared for it.
    On the new box, the answer must be `open`:
@@ -2179,27 +2211,32 @@ and every timer catches up from its timestamps. Pick a quiet hour.
    cd ~/community/automation/infra
    docker compose stop n8n
    ./backup.sh
-   F=$(ls -t ~/backups/n8n-*.sql.gz | head -1); echo "$F"; sha256sum "$F"
+   F=$(ls -t ~/backups/n8n-*.age | head -1); echo "$F"; sha256sum "$F"
    ```
 
-2. From your own machine, copy the dump to the new box. Run `sha256sum` on it
-   there, and compare it with the old box's checksum character for character:
+2. Copy the dump to your own machine. Run `shasum -a 256` on it there, and
+   compare it with the old box's checksum character for character:
 
    ```bash
-   scp -3 "debian@{OLD_IP}:{DUMP_PATH}" debian@{NEW_IP}:
+   scp "debian@{OLD_IP}:{DUMP_PATH}" .
    ```
 
-3. On the new box, load it. The dump is in the home directory, and
-   `{STAMP}` is the one in its name:
+3. On the new box, make room for it:
 
    ```bash
    cd ~/community/automation/infra
    docker compose stop n8n
    docker compose exec -T postgres psql -U n8n -d postgres -c "DROP DATABASE n8n;"
    docker compose exec -T postgres psql -U n8n -d postgres -c "CREATE DATABASE n8n OWNER n8n;"
-   gunzip -c ~/n8n-{STAMP}.sql.gz | docker compose exec -T postgres psql -U n8n -d n8n -q
-   docker compose start n8n
    ```
+
+   From your own machine, load it, with the key as in [Restore](#restore):
+
+   ```bash
+   age -d -i {KEY_FILE} n8n-{STAMP}.sql.gz.age | ssh debian@{NEW_IP} 'gunzip | docker compose --project-directory ~/community/automation/infra exec -T postgres psql -U n8n -d n8n -q -v ON_ERROR_STOP=1'
+   ```
+
+   Then start n8n on the new box with `docker compose start n8n`.
 
    Then compare the counts with the old box:
 
@@ -2544,10 +2581,11 @@ in this repository. Put the account credentials in the shared vault.
 | `deploy.sh` stops with `the Caddyfile does not validate` | A merged Caddyfile has a syntax error | Fix it in a pull request. The running Caddy is untouched |
 | `deploy.sh` stops with `the n8n API at … did not answer` | n8n took longer than two minutes to boot after a restart, by the deploy or by an update to Docker, or failed to start | Read `docker compose logs --tail=50 n8n`. Any infra change is already applied, so the next run only syncs the workflows |
 | A backup prints `backup.log is not writable` | The old backup unit left a log owned by root | `sudo chown debian: ~/backups/backup.log`, or run `bootstrap.sh units`, which fixes it |
+| A backup stops with `Nothing was dumped, because the dump would be readable` | `backup.env` names no `BACKUP_AGE_RECIPIENT`, or `age` is missing | Fix the file or install `age`, then run `backup.sh` again |
 | Backup log ends with `upload ... failed` | The upload key, the bucket name or its preferred project is wrong in `backup.env` | Check the settings in `~/.config/ose-backup/backup.env`. `AccessDenied` means the key's preferred project is not `ose-n8n-backups` |
 | `deploy.sh` reports `no workflow named … and it was not created` | The instance has a workflow no export names, usually one whose `name` changed in git and whose id is not in the map in `export-workflows.py` | Add its id to the map, give it the new name in the n8n UI, or archive it, as in [An export the instance does not have](#an-export-the-instance-does-not-have) |
 | The same workflow reports `updated` on every deploy run | It is being edited in the n8n UI, and each run puts the exported version back over the edit | Export the instance's version with `automation/scripts/export-workflows.py` and open a pull request for it |
-| A backup stops with `must stay free for Postgres` | The disk is nearly full. The backup refuses to write a dump, or its encrypted copy, that would leave less than `MIN_FREE_MB` (1024 by default) for Postgres. A dump already written stays on the box | Run `df -h / ; du -sh ~/backups ; docker system df`. Old n8n images go on the next deploy run. Local dumps are the next largest, and every one uploaded is also in the bucket |
+| A backup stops with `must stay free for Postgres` | The disk is nearly full. The backup refuses to write a dump that would leave less than `MIN_FREE_MB` (1024 by default) for Postgres | Run `df -h / ; du -sh ~/backups ; docker system df`. Old n8n images go on the next deploy run. Local dumps are the next largest, and every one uploaded is also in the bucket |
 | Disk filling | Execution history unpruned, or old n8n images. Each deploy run removes every image no container uses | Check `EXECUTIONS_DATA_PRUNE=true` and `EXECUTIONS_DATA_MAX_AGE`, and `docker system df` |
 | A deploy or backup failed and no Slack alert arrived | `~/.slack-bot-token` is missing or readable by others, or the bot is not in `SLACK_CHANNEL` | Read `journalctl -u ose-alert@{UNIT}.service` |
 | Credentials all broken after a restore | `N8N_ENCRYPTION_KEY` differs from the one in use when the dump was taken | Restore the original key. There is no recovery without it |
