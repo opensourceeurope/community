@@ -417,10 +417,12 @@ The following rules are specific to OSE and add to that skill:
 - Email copy lives in `automation/emails/*.md` and is embedded verbatim in the
   sending workflow's render step. Change both in the same pull request, which
   `check-workflows.py` check 10 enforces in both directions. Before a decision,
-  write "process the application" and never "approve", and leave out a check that
-  found nothing. The `change-wording` skill has the rules for applicant text.
-- A model prompt lives in `automation/prompts/` and in the node that sends it. The
-  workflow uses only its own copy. Change both together, which check 14 enforces.
+  never write as if this application will be approved: "before we can process the
+  application", not "before we can approve it". Leave out a check that found
+  nothing. The `change-wording` skill has the rules for applicant text.
+- A system prompt lives in `automation/prompts/*.system.md` and in the node that
+  sends it. The workflow uses only its own copy. Change both together. Check 14
+  fails when the texts differ, but not when a node joins or picks them wrongly.
 - `automation/scripts/export-workflows.py` overwrites every export with the live
   version, in the node and key order of the file. After a deploy, an empty
   `git diff` from it proves that the instance runs `main`.
@@ -532,7 +534,7 @@ the `new-instance` skill in `.claude/skills/` describes.
   `.env` lacks stops the whole run. Say so in the pull request. Mark a
   non-secret variable `# box: must match` in `.env.example` when the box must
   run its value, and `ose-env-drift.timer` alerts until it does. Remove a marked
-  variable from the box only after the merge. When a marked value changes, an alert
+  variable from the box only after the deploy that drops it. When a marked value changes, an alert
   between the edit of `.env` and the deploy is expected and clears itself. A
   workflow reading a new `$env` variable needs it in the compose file and
   `.env.example` too, or CI fails. Read it as `$env.NAME`, because CI fails a

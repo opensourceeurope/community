@@ -118,13 +118,14 @@ CHECKS = """\
    applicant_email over the unconfirmed address from the form. Applications
    whose form was started once got no reminder and no escalation at all.
 
-14. The prompts in git are what the model gets. Every section of every
+14. The system prompts in git are the ones in the workflows. Every section of every
    *.system.md file in automation/prompts must be a template literal, word for
    word after trimming, in a Code node. A file that opens with a "# " title
    explains itself first, so only its "## " sections count, and any other file
    is one section. The workflow uses only its own copy, so an edit to the file
    alone changes nothing, and one to the node alone leaves the file and the
-   model tests that read it describing another prompt.
+   model tests that read it describing another prompt. It does not follow how
+   the node joins the sections, so review that by reading the node.
 """
 
 DATA_TABLE = "ose_applications"

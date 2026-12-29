@@ -46,6 +46,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
     runs = {}
     down = False
     drop_n8n = False
+    cut_502 = False   # a 502 whose body breaks off, as from a restarting proxy
     drop_slack_for = None
     no_status = False
     executions_forbidden = False
@@ -69,6 +70,13 @@ class Fake(http.server.BaseHTTPRequestHandler):
         self.connection.close()
 
     def do_GET(self):
+        if Fake.cut_502 and self.path.startswith("/api/v1/executions?"):
+            self.send_response(502)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            self.wfile.write(b"Bad")
+            self.close_connection = True
+            return None
         if Fake.drop_n8n and self.path.startswith("/api/v1/executions?"):
             return self.drop()
         if Fake.down:
@@ -273,6 +281,11 @@ def main():
         Fake.drop_n8n = False
         check("an n8n reply that breaks off while reading runs exits 0 and moves nothing on",
               code == 0 and "did not answer" in out and saved() == before, out)
+        Fake.cut_502 = True
+        code, out = run()
+        Fake.cut_502 = False
+        check("a 502 whose body breaks off exits 0 as well, and is no traceback",
+              code == 0 and "HTTP 502" in out and "Traceback" not in out and saved() == before, out)
 
         Fake.no_status = True
         code, out = run()

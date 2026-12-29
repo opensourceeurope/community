@@ -108,8 +108,13 @@ sys.exit(int(os.environ.get("STUB_TABLE_RC", "0")))
 EOF
 cat > "$WORK/dev/automation/scripts/check-workflows.py" <<'EOF'
 import os, sys
-open(os.environ["STUB_LOG"], "a").write("check %s %s\n" % (sys.argv[0], " ".join(sys.argv[1:])))
+log = open(os.environ["STUB_LOG"], "a")
+log.write("check %s %s\n" % (sys.argv[0], " ".join(sys.argv[1:])))
+beside = os.path.dirname(os.path.dirname(os.path.abspath(sys.argv[0])))
+log.write("check-reads %s\n" % " ".join(sorted(os.listdir(beside))))
 EOF
+mkdir -p "$WORK/dev/automation/emails" "$WORK/dev/automation/prompts"
+touch "$WORK/dev/automation/emails/a.md" "$WORK/dev/automation/prompts/a.system.md"
 echo "DRY_RUN=true" > "$WORK/dev/automation/.env.example"
 cat > "$WORK/dev/automation/infra/backup.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -353,6 +358,7 @@ ran '^sync .*--dry-run'
 not_ran 'image prune'
 not_ran "^check $WORK/box/"
 ran '^check .*/automation/scripts/check-workflows.py .*/automation/n8n$'
+ran '^check-reads .*docs emails infra n8n prompts scripts'
 not_ran "^table $WORK/box/"
 ran '^table .*/automation/scripts/create-data-table.py --dry-run$'
 

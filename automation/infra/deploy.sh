@@ -104,12 +104,10 @@ if [ "$pull" = true ]; then
     # A dry run leaves the checkout alone, so everything it checks has to come
     # out of origin/main rather than out of the working tree.
     tmp=$(mktemp -d)
-    # The checker and .env.example come along, so the export checks compare
-    # the new workflows with the new compose file and not the checkout's.
-    # The column table comes along too, because create-data-table.py reads it
-    # from beside itself.
-    git -C "$REPO" archive "origin/$BRANCH" "$EXPORTS" "$INFRA" \
-      automation/scripts automation/docs automation/.env.example | tar -x -C "$tmp"
+    # All of automation/ comes along. The checker compares the workflows with
+    # the compose file, the emails and the prompts beside it, and a folder left
+    # out of a list here reads as copy that nobody sends.
+    git -C "$REPO" archive "origin/$BRANCH" automation | tar -x -C "$tmp"
     dir="$tmp/$EXPORTS"
     src="$tmp/$INFRA"
     CHECK="$tmp/automation/scripts/check-workflows.py"

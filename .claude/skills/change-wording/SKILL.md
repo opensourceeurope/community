@@ -29,8 +29,9 @@ one, and offer another:
 
 - Say only what the applicant needs to know or do. Leave out a check that found
   nothing.
-- Before the decision, write "process the application", never "approve", which
-  sounds decided.
+- Before the decision, never sound as if this application will be approved. Write
+  "before we can process the application", not "before we can approve it".
+  Saying who approves, or how, is fine.
 - Ask for a legal name firmly, say why, and say where it goes. Never call it
   optional. AGENTS.md says where it goes.
 

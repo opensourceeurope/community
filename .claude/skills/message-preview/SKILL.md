@@ -130,5 +130,7 @@ The preview differs from the real message in the following ways:
 - Thread links and mentions point at sample IDs and go nowhere.
 - The dialogs of apply 6 are not covered, because an HTTP Request or Respond to
   Webhook node sends them. To see one, run the Code node that builds it with
-  `run_all()` from the script, and open
+  `run_all()` from the script. Set `SLACK_DECIDERS` to the ID in your sample click,
+  because an empty list renders a refusal, and give a feed for every node the code
+  reads by name. Then open
   `https://app.slack.com/block-kit-builder/#` followed by the URL-encoded view.
