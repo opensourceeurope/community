@@ -2,7 +2,8 @@
 # Runs check 10 of automation/scripts/check-workflows.py against a copy of the
 # automation tree with the email copy changed in one place at a time, and checks
 # that a change made to only one side of a pair is reported, and that the same
-# change made to both passes.
+# change made to both passes. Check 14 does the same for the model prompts, so
+# they are tested here too.
 #
 #   automation/test/check-workflows-email.sh
 set -euo pipefail
@@ -17,6 +18,7 @@ failures=0
 fresh() {  # a copy of what the check reads, so the script finds the copied emails
   rm -rf "$WORK/automation" && mkdir -p "$WORK/automation"
   cp -R "$ROOT/automation/scripts" "$ROOT/automation/n8n" "$ROOT/automation/emails" \
+        "$ROOT/automation/prompts" \
         "$ROOT/automation/infra" "$WORK/automation/"
   cp "$ROOT/automation/.env.example" "$WORK/automation/"
 }
@@ -101,6 +103,20 @@ expect "a backtick in the copy" "contains a backtick, which check 10 cannot read
 fresh
 rm "$WORK/automation/emails/form-received.md"
 expect "a file deleted" "Render confirmation email: the email whose subject line is"
+
+for pair in "review.system.md|review.json|a fiscal host in Europe|the whole file" \
+            "summary.system.md|summary.json|clearest case|Evidence: a single project" \
+            "payee-countries.system.md|summary.json|Never guess.|PROMPT"; do
+  IFS='|' read -r file export text heading <<< "$pair"
+  fresh
+  replace "prompts/$file" "$text" "$text (changed)"
+  expect "$file changed, the node did not" "automation/prompts/$file: no Code node carries '$heading"
+  fresh
+  replace "n8n/$export" "$text" "$text (changed)"
+  expect "the node changed, $file did not" "automation/prompts/$file: no Code node carries '$heading"
+  replace "prompts/$file" "$text" "$text (changed)"
+  expect "$file and the node changed the same way" pass
+done
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures case(s) failed"

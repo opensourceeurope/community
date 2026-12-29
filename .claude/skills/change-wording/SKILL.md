@@ -24,6 +24,16 @@ get a yes before editing. If it is vague ("make it friendlier"), draft the new t
 and let them correct it. If the new wording promises something, such as "reply and
 we will help" or "within two days", ask whether OSE will really do it.
 
+Text for applicants follows these rules. Tell the person when their wording breaks
+one, and offer another:
+
+- Say only what the applicant needs to know or do. Leave out a check that found
+  nothing.
+- Before the decision, write "process the application", never "approve", which
+  sounds decided.
+- Ask for a legal name firmly, say why, and say where it goes. Never call it
+  optional. AGENTS.md says where it goes.
+
 The following table shows where each kind of text lives:
 
 | They mean | It lives in | Notes |

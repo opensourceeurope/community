@@ -33,6 +33,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
     live = []        # [{"id", "active", "isArchived", ...workflow}]
     writes = []      # (method, path, body)
     create_status = 200
+    drop = False     # close the connection without a reply, as a restart does
 
     def log_message(self, *args):
         pass
@@ -48,6 +49,9 @@ class Fake(http.server.BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(int(self.headers["Content-Length"])))
 
     def do_GET(self):
+        if Fake.drop:
+            self.close_connection = True
+            return self.connection.close()
         if self.headers.get("X-N8N-API-KEY") != "test-key":
             return self.reply(401, {"message": "unauthorized"})
         if self.path.startswith("/api/v1/workflows?"):
@@ -229,6 +233,15 @@ reset(live("apply 1", "id-1"), create_status=403)
 result = run([workflow("apply 1"), workflow("ops new")])
 check(case, result.returncode == 1, "exit %d" % result.returncode)
 check(case, "workflow:create" in result.stderr, "stderr: %s" % result.stderr)
+
+case = "a reply that breaks off is an error message, not a traceback"
+reset(live("apply 1", "id-1"))
+Fake.drop = True
+result = run([workflow("apply 1")])
+Fake.drop = False
+check(case, result.returncode == 1, "exit %d" % result.returncode)
+check(case, "cannot reach" in result.stderr and "Traceback" not in result.stderr,
+      "stderr: %s" % result.stderr)
 
 server.shutdown()
 for failure in failures:

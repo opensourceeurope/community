@@ -128,3 +128,7 @@ The preview differs from the real message in the following ways:
 - A section holds 3000 characters, so a longer Slack message appears as several
   sections in Builder. It still posts as one message.
 - Thread links and mentions point at sample IDs and go nowhere.
+- The dialogs of apply 6 are not covered, because an HTTP Request or Respond to
+  Webhook node sends them. To see one, run the Code node that builds it with
+  `run_all()` from the script, and open
+  `https://app.slack.com/block-kit-builder/#` followed by the URL-encoded view.
