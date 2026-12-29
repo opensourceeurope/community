@@ -19,6 +19,20 @@
 # for every n8n advisory that needs no account. A person reaches the editor
 # through an SSH tunnel instead, with automation/scripts/n8n-tunnel.sh.
 
+# Caddy's own log also names the URL of a request it could not hand to n8n, which
+# is every webhook call while n8n restarts, so the webhook key is taken out here
+# as well as in the access log below. This block has to come first in the file.
+{
+	log default {
+		format filter {
+			wrap json
+			request>uri query {
+				replace key REDACTED
+			}
+		}
+	}
+}
+
 # Caddy matches a path after cleaning it, but passes the raw path on to n8n,
 # which does not clean it. So /webhook-test/x/../../form/x passes the /form/*
 # rule here and then reaches n8n's test-webhook router. No real link, form or
@@ -53,6 +67,11 @@
 	# lives under /form-waiting/, which n8n signs.
 	@form path / /form/* /form-waiting/*
 	handle @form {
+		# The form has no file field, so no real answer comes near this.
+		request_body {
+			max_size 1MB
+		}
+
 		# Only the bare path is rewritten. Page-to-page posts keep their own
 		# paths, so a multi-page form stays on this hostname.
 		rewrite / /form/apply-ose
@@ -69,12 +88,12 @@
 
 # What both webhooks have in common once a request passed its check. The path is
 # written out again, which drops the query, and with it Open Collective's key, so
-# n8n never stores it. 256 KB is far above what either service sends. n8n keeps
-# the body of every call for two weeks, so without a limit a stranger could fill
-# the disk.
+# n8n never stores it. 128 KB is far above what either service sends. n8n stores
+# the body of every call that reaches it, a forged Slack one included, so the
+# limit keeps a flood of them from filling the disk quickly. It does not stop one.
 (webhook) {
 	request_body {
-		max_size 256KB
+		max_size 128KB
 	}
 	request_header -Authorization
 	request_header -Cookie
@@ -141,8 +160,11 @@
 	}
 
 	# n8n used to link the form's later pages on this host. Whoever still has
-	# one open goes on with it on the applicant host. 307 keeps a POST a POST.
+	# one open goes on with it on the applicant host. 307 keeps a POST a POST. n8n
+	# sandboxes its form pages, so the browser treats their submit as coming from
+	# another site and follows the redirect only with this header.
 	handle /form-waiting/* {
+		header Access-Control-Allow-Origin *
 		redir https://{$APPLY_HOST}{uri} 307
 	}
 

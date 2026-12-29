@@ -221,6 +221,10 @@ def through_caddy(admin, apply):
         status, _, headers = admin.send("GET", path)
         check("an old link on the admin host redirects there",
               status == 307 and headers.get("Location") == link, "%s %s" % (status, headers.get("Location")))
+        check("and a browser may follow it from n8n's sandboxed page",
+              headers.get("Access-Control-Allow-Origin") == "*", headers)
+    check("a form post of two megabytes is refused", apply.send(
+        "POST", "/", body + b"a" * (2 << 20), {"Content-Type": "multipart/form-data; boundary=x"})[0] == 413)
 
 
 def straight_to_n8n(n8n):
@@ -301,6 +305,13 @@ def main():
             straight_to_n8n(n8n)
             time.sleep(3)
             docker("stop", "-t", "20", tag + "-n8n")
+            print("== while n8n is down")
+            status = admin.send("POST", OC + "?key=" + KEY, b"{}", {"Content-Type": "application/json"})[0]
+            log = subprocess.run(["docker", "logs", tag + "-caddy"], capture_output=True, text=True)
+            log = log.stdout + log.stderr
+            check("a call gets a 502 and its key stays out of Caddy's log",
+                  status == 502 and "key=REDACTED" in log and KEY not in log,
+                  "%s, redacted %s, key %s" % (status, "key=REDACTED" in log, KEY in log))
             docker("cp", tag + "-n8n:/home/node/.n8n", os.path.join(work, "home"))
             runs = failed_runs(os.path.join(work, "home"))
             check("both workflows ran", {"oc-events-intake.json", "decide-from-slack.json"} <= {r[0] for r in runs}, runs)

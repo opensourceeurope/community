@@ -167,8 +167,10 @@ raw one. Without that row, `/webhook-test/x/../../form/x` would pass the
 `/form/*` rule and still reach n8n's test-webhook router. No real link or API
 call needs such a path.
 
-Both webhooks take at most 256 KB. n8n keeps the body of each call for two
-weeks, so without a limit a stranger could fill the disk.
+Both webhooks take at most 128 KB, and the form at most 1 MB. n8n stores the body
+of each call that reaches it, so the limits slow down anyone who tries to fill the
+disk. They do not stop a determined one: a request that only looks signed by Slack
+still reaches apply 6, which refuses it, and a form submission needs no account.
 
 `automation/test/caddy-routes.sh` runs the real Caddyfile in Docker and checks
 every row of this table. `automation/test/public-webhooks.py` puts a real n8n
@@ -214,9 +216,9 @@ call while it is anything else.
    ssh debian@{VPS_IP} 'cd ~/community/automation/infra && docker compose up -d caddy'
    ```
 
-5. Put the new URL into each webhook on Open Collective, as
-   [Registering the Open Collective webhook](#registering-the-open-collective-webhook)
-   describes.
+5. Only once Caddy runs with the key, put the new URL into each webhook on Open
+   Collective. A box that does not check the key yet would log it. Follow
+   [Registering the Open Collective webhook](#registering-the-open-collective-webhook).
 
 Between steps 4 and 5 Open Collective's calls get a 404. None of them is lost,
 because the catch-up reads the same applications and decisions on its next
