@@ -375,16 +375,14 @@
           "appendAttribution": false
         }
       },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000,
       "webhookId": "0329b626-fb08-4158-88b5-6f7d9b9536d5",
       "credentials": {
         "smtp": {
           "id": "s1LzcjJsNerXwUAq",
           "name": "smtp-proton"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "e3c4d5e6-f7a8-4192-83a4-c5d6e7f80912",
@@ -420,16 +418,14 @@
           "appendAttribution": false
         }
       },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000,
       "webhookId": "3d1725d9-fce1-46f4-a0e4-f804d51972e2",
       "credentials": {
         "smtp": {
           "id": "s1LzcjJsNerXwUAq",
           "name": "smtp-proton"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "e0e191f5-5a31-445e-8cea-c99341f4d7a8",
@@ -1208,16 +1204,14 @@
           "appendAttribution": false
         }
       },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000,
       "webhookId": "14f1c922-9237-41a8-a4b1-6d742e33eca1",
       "credentials": {
         "smtp": {
           "id": "s1LzcjJsNerXwUAq",
           "name": "smtp-proton"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "151f3a81-06e4-454b-abdc-61125461e605",
@@ -1455,6 +1449,19 @@
         2240,
         656
       ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// A refused address leaves its email on the error output of the send node, so the other\n// emails of the batch are recorded as sent and are not sent again by the next run. This\n// node is the lowest branch, or the lowest before the one that records a success, so it\n// runs after them, and it fails the run so that the alert is posted. The refused email\n// stays due. The error names the Collective only, because the mail server's own text can\n// carry the address.\nconst SENDS = ['Send form invitation', 'Send reminder', 'Send legal name reminder'];\nconst refused = [];\nfor (const name of SENDS) {\n  if (!$(name).isExecuted) continue;\n  for (const item of $(name).all(1)) refused.push(`${item.json.slug} (${name})`);\n}\nif (refused.length) throw new Error(`The mail server did not take: ${refused.join(', ')}`);\nreturn $input.all();"
+      },
+      "id": "7d1f0c52-3b6e-4c19-9a84-5e2f7b0c6d31",
+      "name": "Fail the run if an email was refused",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        1040
+      ]
     }
   ],
   "connections": {
@@ -1478,6 +1485,11 @@
           },
           {
             "node": "Get rows awaiting a decision",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fail the run if an email was refused",
             "type": "main",
             "index": 0
           }
@@ -1536,7 +1548,8 @@
             "type": "main",
             "index": 0
           }
-        ]
+        ],
+        []
       ]
     },
     "Reminder due": {
@@ -1569,7 +1582,8 @@
             "type": "main",
             "index": 0
           }
-        ]
+        ],
+        []
       ]
     },
     "Escalation due": {
@@ -1676,6 +1690,11 @@
         [
           {
             "node": "Get reviewed rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fail the run if an email was refused",
             "type": "main",
             "index": 0
           }
@@ -1847,7 +1866,8 @@
             "type": "main",
             "index": 0
           }
-        ]
+        ],
+        []
       ]
     },
     "Render legal name thread reply": {

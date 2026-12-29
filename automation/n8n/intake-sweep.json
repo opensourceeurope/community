@@ -404,16 +404,14 @@
           "appendAttribution": false
         }
       },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000,
       "webhookId": "d3665093-e492-484f-90cb-8b7a9240b2c7",
       "credentials": {
         "smtp": {
           "id": "s1LzcjJsNerXwUAq",
           "name": "smtp-proton"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "5cc4c0bb-2128-4220-a4b1-801563522f8c",
@@ -907,6 +905,19 @@
         },
         "options": {}
       }
+    },
+    {
+      "parameters": {
+        "jsCode": "// A refused address leaves its email on the error output of the send node, so the other\n// emails of the batch are recorded as sent and are not sent again by the next run. This\n// node is the lowest branch, or the lowest before the one that records a success, so it\n// runs after them, and it fails the run so that the alert is posted. The refused email\n// stays due. The error names the Collective only, because the mail server's own text can\n// carry the address.\nconst SENDS = ['Send decision email'];\nconst refused = [];\nfor (const name of SENDS) {\n  if (!$(name).isExecuted) continue;\n  for (const item of $(name).all(1)) refused.push(`${item.json.slug} (${name})`);\n}\nif (refused.length) throw new Error(`The mail server did not take: ${refused.join(', ')}`);\nreturn $input.all();"
+      },
+      "id": "7d1f0c52-3b6e-4c19-9a84-5e2f7b0c6d32",
+      "name": "Fail the run if an email was refused",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        440
+      ]
     }
   ],
   "connections": {
@@ -1028,7 +1039,8 @@
             "type": "main",
             "index": 0
           }
-        ]
+        ],
+        []
       ]
     },
     "Create application row": {
@@ -1258,6 +1270,11 @@
           },
           {
             "node": "Mark the sweep finished",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fail the run if an email was refused",
             "type": "main",
             "index": 0
           }

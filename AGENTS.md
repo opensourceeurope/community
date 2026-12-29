@@ -230,6 +230,13 @@ The following rules are specific to OSE and add to that skill:
   that drops those items first, as both intake workflows and apply 5 have.
   Otherwise the row records a post that never happened, and the sweep never
   retries it.
+- One refused address must not stop a batch of emails. A send node that throws
+  leaves the emails before it sent but not recorded, and the next run sends them
+  again. A send that can get several rows uses `onError: continueErrorOutput` and no
+  retry, which would resend the whole batch. `Fail the run if an email was refused`
+  reads the error output and fails the run once the other branches are done, so the
+  alert still comes. List a new send there and in
+  `automation/test/refused-email.py`.
 - The row is the record, and anything triggered directly also has a sweep.
   Workflows coordinate through the `ose_applications` data table, and hand-offs
   pass no data because the callee selects its own rows. apply 1a and 1b call
@@ -561,9 +568,9 @@ the `new-instance` skill in `.claude/skills/` describes.
   `check-workflows-sanctions.sh`, `check-n8n-version.py`, `check-env-drift.py`,
   `check-inactive-workflows.py`,
   `check-workflow-recovery.py`, and `sync-workflows.py` stub every external
-  command. `automation/test/bootstrap-smoke.sh`, `caddy-routes.sh`, and
-  `public-webhooks.py` need Docker. CI runs all of them and `tofu validate`. Each
-  test fails loudly when a helper dies under `set -e`, because a silent stop reads as a pass.
+  command. `automation/test/bootstrap-smoke.sh`, `caddy-routes.sh`,
+  `public-webhooks.py`, and `refused-email.py` need Docker. CI runs all of them and
+  `tofu validate`. Each test fails loudly when a helper dies under `set -e`, because a silent stop reads as a pass.
 - Back up off the box before a manual change to it. A change the deploy does not
   make, such as moving an existing box onto the timer, starts with a fresh dump
   and a verified off-box copy, as `automation/infra/README.md` describes. Local
