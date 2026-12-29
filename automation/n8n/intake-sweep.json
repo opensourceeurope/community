@@ -908,7 +908,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// A refused address leaves its email on the error output of the send node, so the other\n// emails of the batch are recorded as sent and are not sent again by the next run. This\n// node is the lowest branch, or the lowest before the one that records a success, so it\n// runs after them, and it fails the run so that the alert is posted. The refused email\n// stays due. The error names the Collective only, because the mail server's own text can\n// carry the address.\nconst SENDS = ['Send decision email'];\nconst refused = [];\nfor (const name of SENDS) {\n  if (!$(name).isExecuted) continue;\n  for (const item of $(name).all(1)) refused.push(`${item.json.slug} (${name})`);\n}\nif (refused.length) throw new Error(`The mail server did not take: ${refused.join(', ')}`);\nreturn $input.all();"
+        "jsCode": "// An email counts as sent only when the mail server answered with a messageId, because\n// n8n can put a failed send on the success output. The filter after each send node lets\n// only those rows be recorded, so the next run does not send them again. This node is the\n// lowest branch, or the lowest before the one that records a success, so it runs after\n// them. It fails the run when any email did not go out, so that the alert is posted. Such\n// an email stays due. The error names the Collective only, because the mail server's own\n// text can carry the address.\nconst SENDS = [['Render decision email', 'Send decision email']];\nconst unsent = [];\nfor (const [render, send] of SENDS) {\n  if (!$(render).isExecuted) continue;\n  const sent = new Set();\n  if ($(send).isExecuted) {\n    for (const item of $(send).all(0)) {\n      const from = [item.pairedItem].flat()[0];\n      if (item.json.messageId) sent.add(typeof from === 'object' ? from.item : from);\n    }\n  }\n  $(render).all().forEach((item, index) => {\n    if (!sent.has(index)) unsent.push(`${item.json.slug} (${send})`);\n  });\n}\nif (unsent.length) throw new Error(`The mail server did not take: ${unsent.join(', ')}`);\nreturn $input.all();"
       },
       "id": "7d1f0c52-3b6e-4c19-9a84-5e2f7b0c6d32",
       "name": "Fail the run if an email was refused",
@@ -917,6 +917,40 @@
       "position": [
         224,
         440
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "3a6d9e10-52c4-4f7b-8b1e-6c0d4e9a7104",
+              "leftValue": "={{ !!$json.messageId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5e8b2c41-7d09-4a36-9f52-1b3c8d6e0404",
+      "name": "Decision email went out?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        1888,
+        304
       ]
     }
   ],
@@ -1035,7 +1069,7 @@
       "main": [
         [
           {
-            "node": "Record decision",
+            "node": "Decision email went out?",
             "type": "main",
             "index": 0
           }
@@ -1275,6 +1309,17 @@
           },
           {
             "node": "Fail the run if an email was refused",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision email went out?": {
+      "main": [
+        [
+          {
+            "node": "Record decision",
             "type": "main",
             "index": 0
           }

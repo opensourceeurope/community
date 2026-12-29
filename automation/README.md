@@ -214,13 +214,15 @@ records nothing, so it is retried like a failed one.
 and fails if the order or the saved state breaks. A failing run gives up on
 Open Collective after its retries, about two minutes at most, so it ends
 before the next tick. The retry assumes the hourly `SWEEP_CRON` of production.
-
-When the mail server refuses an address, `apply 1b` and `apply 3` still send and
-record every other email of the run. The run then fails, and the alert names the
-Collective whose email was refused. That email stays due, so each run that finds it
-due tries again and fails until the address in the row is corrected.
 With a shorter testing value, both schedules can start a sweep in the same
 minute while a failure is open.
+
+When an email does not go out, such as to an address the mail server refuses,
+`apply 1b` and `apply 3` still send and record every other email of the run. The
+run then fails, and the alert names the Collective whose email is missing. That
+email stays due, so each run that finds it due tries again and fails, until it goes
+out or, for a form reminder, until its time is over and the application is escalated.
+
 Caddy's access log of `/webhook/*` shows whether a missed event ever reached
 the box. See "Day to day" in [`infra/README.md`](infra/README.md).
 

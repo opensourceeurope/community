@@ -234,9 +234,11 @@ The following rules are specific to OSE and add to that skill:
   leaves the emails before it sent but not recorded, and the next run sends them
   again. A send that can get several rows uses `onError: continueErrorOutput` and no
   retry, which would resend the whole batch. `Fail the run if an email was refused`
-  reads the error output and fails the run once the other branches are done, so the
-  alert still comes. List a new send there and in
-  `automation/test/refused-email.py`.
+  fails the run once the other branches are done, so the alert still comes. List a
+  new send there and in `automation/test/refused-email.py`.
+- A continued send counts as sent only when its item has a `messageId`. n8n can put
+  a failed one on the success output, with an empty error or, without a credential,
+  with the input row. Filter on `messageId` before anything records or reports it.
 - The row is the record, and anything triggered directly also has a sweep.
   Workflows coordinate through the `ose_applications` data table, and hand-offs
   pass no data because the callee selects its own rows. apply 1a and 1b call

@@ -1571,7 +1571,8 @@
             "contact@example.org"
           ],
           "rejected": [],
-          "response": "250 OK"
+          "response": "250 OK",
+          "messageId": "<sample@example.org>"
         }
       ]
     }
