@@ -206,7 +206,7 @@ running_image() {
   docker inspect --format '{{.Config.Image}}' "$id"
 }
 
-# A recreated n8n takes 30 to 60 seconds to boot, and Caddy answers 502 until
+# A recreated n8n takes 30 to 60 seconds to boot, and nothing answers until
 # it does, so the workflow sync waits for /healthz instead of failing on it.
 # The workflow sync needs the public API, and /healthz is not enough to know it
 # is there. n8n answers /healthz as soon as its web server listens, seconds
@@ -428,7 +428,7 @@ fi
 # n8n must answer before anything reads it, on every run and not only after
 # this run restarted it. unattended-upgrades restarts Docker when it updates
 # Docker's packages, and every container with it, so a run that starts in the
-# minute after that meets a 502 from Caddy although it changed nothing itself.
+# minute after that finds n8n still booting although it changed nothing itself.
 # When n8n already answers, this costs two requests.
 # ---------------------------------------------------------------------------
 n8n_down="the n8n API at $N8N_API_URL did not answer on /api/v1/workflows and /api/v1/data-tables with JSON. The deploy key needs the workflow:list and dataTable:read scopes"

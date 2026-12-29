@@ -14,7 +14,8 @@ output "server_id" {
 }
 
 output "admin_url" {
-  value = local.n8n_host == null ? null : "https://${local.n8n_host}"
+  description = "Where Open Collective and Slack call. The editor opens only through automation/scripts/n8n-tunnel.sh"
+  value       = local.n8n_host == null ? null : "https://${local.n8n_host}"
 }
 
 output "form_url" {

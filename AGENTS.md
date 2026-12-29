@@ -407,8 +407,8 @@ The following rules are specific to OSE and add to that skill:
   `collective.rejected` carry `data.collective` (id, slug, name) and
   `data.host`. apply 1a picks the row by that slug and confirms with a single
   API call for that Collective, never acting on the payload alone, because Open
-  Collective signs nothing and only the key in the URL vouches for the caller. An event naming no Collective
-  matches no row, and the apply 1b sweep catches anything missed. Check a real
+  Collective signs nothing and only the key in the URL vouches for the caller. An
+  event naming no Collective matches no row, and the apply 1b sweep catches anything missed. Check a real
   webhook execution before writing a rule about the payload.
 - Never write adjacent closing braces inside a `{{ }}` expression. n8n ends
   the expression at the first `}}`, so space them (`} }`) in inline GraphQL or
@@ -516,8 +516,8 @@ the `new-instance` skill in `.claude/skills/` describes.
   `check-inactive-workflows.py`,
   `check-workflow-recovery.py`, and `sync-workflows.py` stub every external
   command. `automation/test/bootstrap-smoke.sh`, `caddy-routes.sh`, and
-  `public-webhooks.py` need Docker. CI runs all of them and `tofu validate`. Each test fails loudly when a
-  helper dies under `set -e`, because a silent stop reads as a pass.
+  `public-webhooks.py` need Docker. CI runs all of them and `tofu validate`. Each
+  test fails loudly when a helper dies under `set -e`, because a silent stop reads as a pass.
 - Back up off the box before a manual change to it. A change the deploy does not
   make, such as moving an existing box onto the timer, starts with a fresh dump
   and a verified off-box copy, as `automation/infra/README.md` describes. Local
@@ -528,8 +528,8 @@ the `new-instance` skill in `.claude/skills/` describes.
   `/webhook/slack-interactions` with a Slack signature, redirects
   `/form-waiting/*` to the applicant host, and 404s the rest. The editor and the
   API listen on `127.0.0.1:5678` on the box, and a person reaches them through
-  `automation/scripts/n8n-tunnel.sh`. The bare domain only redirects to the website and reaches
-  nothing. Opening a path changes the Caddyfile and
+  `automation/scripts/n8n-tunnel.sh`. The bare domain only redirects to the
+  website and reaches nothing. Opening a path changes the Caddyfile and
   `automation/test/caddy-routes.sh` in the same pull request, never a catch-all
   `handle`. Caddy matches the cleaned path but forwards the raw one, so
   `clean_path_only` refuses dot segments and encoded separators before any rule

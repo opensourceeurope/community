@@ -871,7 +871,7 @@ what the deploy never does to a workflow, and what stops it:
 
 ### The API key the box uses
 
-The deploy calls the instance's own public API, so the key belongs on the box,
+The deploy calls n8n's API on the box itself, so the key belongs there,
 in `~/.n8n-api-key`, mode 600. Keep it out of `.env`: every variable in that
 file is injected into the n8n container, and nothing in the container reads
 this key.
