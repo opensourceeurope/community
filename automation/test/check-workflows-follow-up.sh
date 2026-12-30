@@ -20,8 +20,8 @@ fresh() {  # a copy of what the check reads
   cp "$ROOT/automation/.env.example" "$WORK/automation/"
 }
 
-change() {  # change <node> <python statement on its parameters, p>
-  python3 - "$WORK/automation/n8n/followup.json" "$1" "$2" <<'PY'
+change() {  # change <node> <python statement on its parameters, p> [export]
+  python3 - "$WORK/automation/n8n/${3:-followup.json}" "$1" "$2" <<'PY'
 import json, sys
 path, name, statement = sys.argv[1:]
 doc = json.load(open(path))
@@ -72,6 +72,19 @@ for node in "Render form invitation" "Render reminder"; do
   change "$node" 'p["jsCode"] = p["jsCode"].replace("row.applicant_email || row.contact_email", "row.contact_email || row.applicant_email")'
   expect "$node to the unconfirmed address" "$node: must prefer applicant_email"
 done
+
+typed='p["jsCode"] = p["jsCode"].replace("(row.form_submitted_at && row.contact_email)", "row.contact_email")'
+for file in oc-events-intake.json intake-sweep.json; do
+  fresh
+  change "Extract decision" "$typed" "$file"
+  expect "$file: a decision to the unconfirmed address" "Extract decision: must use contact_email only once"
+  fresh
+  change "Invited before the decision?" 'p["conditions"]["conditions"][0]["leftValue"] = "={{ true }}"' "$file"
+  expect "$file: a decision to someone who heard nothing" "Invited before the decision?: must let through exactly"
+done
+fresh
+change "Render the question email" "$typed" decide-from-slack.json
+expect "a question to the unconfirmed address" "Render the question email: must use contact_email only once"
 
 if [ "$failures" -gt 0 ]; then
   echo "check-workflows-follow-up: $failures case(s) failed"

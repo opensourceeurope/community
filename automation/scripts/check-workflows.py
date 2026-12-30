@@ -115,7 +115,9 @@ CHECKS = """\
    reads of the invited rows must take form_invited and form_started, both due
    filters must hold a form_started row back by its updatedAt, Mark escalated
    must match the stage that was read, and the invitation and the reminder must
-   prefer applicant_email over the unconfirmed address from the form. Applications
+   prefer applicant_email over the unconfirmed address from the form. The
+   closing email and a question from Slack use that address only once the form
+   is submitted, and only an invited or submitted row gets a closing email. Applications
    whose form was started once got no reminder and no escalation at all.
 
 14. The system prompts in git are the ones in the workflows. Every section of every
@@ -894,7 +896,32 @@ def check_screen_helper_copies(helpers, problems):
 
 # A template is a JS template literal. They hold {{ }} placeholders and never a
 # backtick or ${ }, so one regex finds each whole.
+# The node that picks an address after a decision or a question, and the node that keeps
+# an applicant who heard nothing from getting a closing email.
+TYPED_ADDRESS = "(row.form_submitted_at && row.contact_email) || row.applicant_email || row.contact_email"
+ADDRESS_NODES = {"oc-events-intake.json": "Extract decision", "intake-sweep.json": "Extract decision",
+                 "decide-from-slack.json": "Render the question email"}
+HEARD_FROM_US = "={{ !!($json.form_invited_at || $json.form_submitted_at) }}"
+
+
+def check_applicant_address(workflow, problems):
+    name = ADDRESS_NODES.get(workflow.file)
+    if name is None:
+        return
+    nodes = {node["name"]: node.get("parameters", {}) for node in workflow.nodes}
+    if TYPED_ADDRESS not in nodes.get(name, {}).get("jsCode", ""):
+        fail(problems, workflow, name,
+             "must use contact_email only once the form is submitted, and applicant_email before")
+    if name == "Extract decision":
+        gate = "Invited before the decision?"
+        found = nodes.get(gate, {}).get("conditions", {}).get("conditions", [])
+        if [c.get("leftValue") for c in found] != [HEARD_FROM_US]:
+            fail(problems, workflow, gate,
+                 "must let through exactly the rows with form_invited_at or form_submitted_at")
+
+
 def check_form_follow_up(workflow, problems):
+    check_applicant_address(workflow, problems)
     if workflow.file != FOLLOW_UP_FILE:
         return
     nodes = {node["name"]: node for node in workflow.nodes}
