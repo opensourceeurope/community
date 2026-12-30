@@ -157,6 +157,7 @@ def main():
     check("and not a third time", cases["cut off"]["asked"] == [0, 0.3] and cases["png"]["asked"] == [0], cases["cut off"])
     for name in ("model error", "no model"):
         check("%s is our fault" % name, results[name] == {"status": "unavailable"}, cases[name])
+    check("a model that fails is asked once more without the Apple fields", cases["model error"]["apple"] == [True, False], cases["model error"])
     hanging()
     print("read-one: %s" % ("%d failure(s)" % failures if failures else "all checks passed"))
     return 1 if failures else 0
