@@ -52,6 +52,11 @@ jobs:
       - name: Refuse one address in a batch of emails
         run: python3 automation/test/refused-email.py
 
+      # Sends page 1 of the public form at every stage, with a real data table, so an
+      # applicant who opens it before the invitation and then hears nothing fails here.
+      - name: Start the form before the invitation
+        run: python3 automation/test/early-form-start.py
+
       # Fails when a node that builds a Slack message or an email throws on its sample,
       # posts nothing for it, or has no sample in
       # automation/test/fixtures/message-preview.json, so the preview keeps covering

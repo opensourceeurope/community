@@ -87,6 +87,15 @@
           "form_submitted_at": null
         },
         {
+          "slug": "approved-submitted-before-invite",
+          "decision": "approved",
+          "slack_channel_id": "C0SAMPLE",
+          "slack_thread_ts": "1730000000.000450",
+          "form_invited_at": null,
+          "form_submitted_at": "2026-11-02T10:00:00.000Z",
+          "sanctions_check": "clear"
+        },
+        {
           "slug": "rejected-before-invite",
           "decision": "rejected",
           "slack_channel_id": "C0SAMPLE",
