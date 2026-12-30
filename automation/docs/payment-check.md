@@ -47,7 +47,9 @@ The document itself never goes to Slack or through OSE's automation tool, n8n. T
 listed above pass through n8n, which removes them within minutes. Slack and
 [OSE's own table](data-tables.md#ose_payment_checks) keep the expense's title, the Collective,
 the amount, and what was found, such as a missing date or a different total. They do not
-repeat a name, an address, or a tax number from the document.
+repeat a name, an address, or a tax number from the document. There is one exception: a
+message says when the seller is Apple, so that the reviewer can compare the invoice with
+Apple's own lookup pages.
 
 ## What happens to the payee's name
 
