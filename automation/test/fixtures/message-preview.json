@@ -2088,15 +2088,18 @@
     "feeds": {
       "Keep what the check needs": [
         {
-          "notes": []
+          "notes": [],
+          "check_id": "sample-1001.0a1b2c3d"
         },
         {
-          "notes": []
+          "notes": [],
+          "check_id": "sample-1002.0a1b2c3d"
         },
         {
           "notes": [
             "Not enough money"
-          ]
+          ],
+          "check_id": "sample-1003.0a1b2c3d"
         }
       ]
     }

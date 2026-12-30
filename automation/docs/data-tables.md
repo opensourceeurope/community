@@ -388,7 +388,8 @@ keeps an expense from being checked twice, and it records what a person decided.
 Compare `verdict` with `decision` to see how often the check is right.
 
 An expense gets a new `check_id` when its amounts, dates, or documents change, or
-when it comes back after a request for changes. It is then checked again and gets a
+when it comes back after Request changes in Slack. One sent back on Open Collective itself
+and approved again unchanged keeps its `check_id`, so it is not checked again. It is then checked again and gets a
 second row. apply 6 refuses a decision on the older one.
 
 The following table lists the columns of `ose_payment_checks`:

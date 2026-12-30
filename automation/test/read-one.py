@@ -53,14 +53,27 @@ def pdf(pages, size=(595, 842)):
     out = io.BytesIO(); document = pypdfium2.PdfDocument.new()
     for _ in range(pages): document.new_page(*size)
     document.save(out); return out.getvalue()
+def filled_form():
+    """A page whose only ink is the value of a form field, as a black box."""
+    draw = b"0 0 0 rg 0 0 400 300 re f"
+    parts = [b"<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[4 0 R]>>>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+             b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Annots[4 0 R]>>",
+             b"<</Type/Annot/Subtype/Widget/FT/Tx/T(total)/V(42)/F 4/P 3 0 R/Rect[50 300 450 600]/AP<</N 5 0 R>>>>",
+             b"<</Type/XObject/Subtype/Form/BBox[0 0 400 300]/Length %d>>stream\n%s\nendstream" % (len(draw), draw)]
+    out, places = b"%PDF-1.7\n", []
+    for number, part in enumerate(parts, 1):
+        places.append(len(out)); out += b"%d 0 obj%s\nendobj\n" % (number, part)
+    table = b"".join(b"%010d 00000 n \n" % place for place in places)
+    return out + b"xref\n0 6\n0000000000 65535 f \n" + table + b"trailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % len(out)
 def run(data, finish="stop", status=200, first=None):
     sent.clear(); reply["status"] = status; reply["first"] = first and {"choices": [{"finish_reason": first, "message": {"content": "{"}}]}
     reply["value"] = {"choices": [{"finish_reason": finish, "message": {"content": json.dumps({"seller": "S"})}}]}
     done = subprocess.run([sys.executable, "/read-one"], input=data, capture_output=True, env={**os.environ, "PYTHONPATH": "/python"})
-    pages = [Image.open(io.BytesIO(base64.b64decode(c["image_url"]["url"].split(",")[1]))).size
+    images = [Image.open(io.BytesIO(base64.b64decode(c["image_url"]["url"].split(",")[1])))
              for m in sent for c in m["messages"][0]["content"] if c["type"] == "image_url"]
-    return {"asked": [m["temperature"] for m in sent], "out": done.stdout.decode(), "err": done.stderr.decode()[-300:], "pages": pages}
-cases = {"png": run(picture("PNG")), "jpeg": run(picture("JPEG")), "heic": run(picture("HEIF")), "pdf": run(pdf(2)),
+    return {"asked": [m["temperature"] for m in sent], "out": done.stdout.decode(), "err": done.stderr.decode()[-300:], "pages": [i.size for i in images],
+            "darkest": min([i.convert("L").getextrema()[0] for i in images], default=255)}
+cases = {"png": run(picture("PNG")), "jpeg": run(picture("JPEG")), "heic": run(picture("HEIF")), "pdf": run(pdf(2)), "filled form": run(filled_form()),
          "long pdf": run(pdf(6)), "huge page": run(pdf(1, (14400, 14400))), "text": run(b"Secrettext"), "nothing": run(b""),
          "broken pdf": run(b"%PDF-1.7 Secrettext"), "cut off": run(picture("PNG"), "length"),
          "bomb": run(picture("PNG", (20000, 20000)))}
@@ -132,6 +145,7 @@ def main():
     for name in ("png", "jpeg", "heic"):
         check("a %s is read, at a size the model takes" % name, results[name]["status"] == "read" and cases[name]["pages"] == [[1600, 800]], cases[name])
     check("each page of a pdf is sent", results["pdf"] == {"seller": "S", "status": "read", "pages_left_out": 0} and len(cases["pdf"]["pages"]) == 2, cases["pdf"])
+    check("what somebody typed into a form is seen", cases["filled form"]["darkest"] < 50 and cases["pdf"]["darkest"] > 200, cases["filled form"])
     check("a long pdf says how much was left out", results["long pdf"]["pages_left_out"] == 2 and len(cases["long pdf"]["pages"]) == 4, cases["long pdf"])
     check("a huge page does not fill the memory", results["huge page"]["status"] == "read" and max(cases["huge page"]["pages"][0]) <= 1600, cases["huge page"])
     for name in ("text", "nothing", "broken pdf", "cut off", "bomb", "no model, broken pdf"):

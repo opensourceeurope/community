@@ -75,7 +75,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      # Runs the Accept and Request changes path of a payment check, so a decision that
+      # Runs the Mark as paid and Request changes path of a payment check, so a decision that
       # reaches Open Collective without its claim, or a refusal recorded as done, fails here.
       - name: Run the payment decision path in n8n
         run: python3 automation/test/payment-decision.py

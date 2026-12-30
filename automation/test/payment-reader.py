@@ -58,7 +58,7 @@ class World:
         self.servers, self.disks, self.expenses, self.checked, self.posts = {}, {}, [], [], []
         self.calls, self.stock, self.boots, self.slack_works, self.price = [], "available", True, True, 23500000
         self.slack_refuses, self.slack_tries, self.alerts = None, [], []
-        self.before, self.lists = [], []
+        self.before, self.lists, self.names_work = [], [], True
 
     def answer(self, method, path, headers, body):
         path, _, query = path.partition("?")
@@ -83,6 +83,8 @@ class World:
         if path.endswith("/volumes"):
             return 200, {"volumes": list(self.disks.values())}
         if "/volumes/" in path and method == "PATCH":
+            if not self.names_work:
+                return 500, {}
             self.disks[path.rsplit("/", 1)[1]]["name"] = json.loads(body)["name"]
             return 200, {}
         if "/volumes/" in path and method == "DELETE":
@@ -454,6 +456,7 @@ def story(world, tick, send, base):
     check("the list comes once a day", len(world.lists) == 2, world.lists)
     world.slack_works = False
     world.expenses = [e for e in world.expenses if e["id"] != "exp_3"] + [expense(6, "q")]
+    world.names_work = False
     tick("2026-12-29T06:00:00+01:00")
     check("a list that Slack refuses holds up no server", len(world.lists) == 2 and len(world.servers) == 1, world.servers)
     server = next(iter(world.servers.values()))
@@ -469,8 +472,11 @@ def story(world, tick, send, base):
     for row in world.checked[:5]:
         row["checked_at"] = "2026-12-28T10:10:00+01:00"
     # The silent server is deleted after its hour, then its disk, and then a run can start again.
-    for clock in ("07:10", "07:20", "07:30"):
-        tick("2026-12-29T%s:00+01:00" % clock)
+    unnamed = [d for d in world.disks.values() if d["name"] != "ose-payment-check"]
+    tick("2026-12-29T07:10:00+01:00")
+    tick("2026-12-29T07:20:00+01:00")
+    check("a disk that could not be named is deleted too", len(unnamed) == 1 and not world.disks, (unnamed, world.disks))
+    tick("2026-12-29T07:30:00+01:00")
     said = world.lists[2] if len(world.lists) == 3 else ""
     check("the list is tried again, without what was paid or whose newest message was marked as paid", "*1 new*" in said and "*3 still waiting*" in said
           and said.count("|Open the message>") == 3 and not re.search(r"Expense (3|4|100)\b", said), world.lists[2:])
