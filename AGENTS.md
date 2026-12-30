@@ -165,7 +165,9 @@ The following rules are specific to OSE and add to that skill:
   anything else. The files it runs are in `automation/gpu-reader/`, and
   `embed-gpu-reader.py` copies them into `payments 2`. Each document is opened
   in a container without a network. A change there needs a run on made-up
-  documents on a real GPU server before a real document is read. `payments 2`
+  documents on a real GPU server before a real document is read. Only a new
+  field for the model may skip that run, when the operator says so, it uses a
+  schema form that has run before, and the second question leaves it out. `payments 2`
   spends money once it is active: a higher price, a longer life, more starts a
   day, or another GPU or zone needs a yes to its price.
   `automation/docs/payment-check.md` tells submitters and reviewers how the AI is

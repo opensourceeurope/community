@@ -419,7 +419,8 @@ def story(world, tick, send, base):
         link = link.decode()
         return {"status": "read", "kind": "receipt", "seller": "Secretseller", "seller_address": True, "seller_tax_id": True,
                 "description": True, "recipient": None, "date": "2026-12-01", "total": "10.00", "currency": "EUR", "vat": "1.00",
-                "tax_exemption": False, "number": "N-" + link.split("/")[-1].split("?")[0], "extra": "Secretextra"}
+                "tax_exemption": False, "number": "N-" + link.split("/")[-1].split("?")[0], "extra": "Secretextra",
+                "apple_device": "mac" if "/d" in link else None, "apple_serial": "C02XK1ABCDEF", "apple_order": "<!channel>"}
 
     reader.call, reader.fetch, reader.read = call, fetch, read
     world.slack_refuses = "exp_1."

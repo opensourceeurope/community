@@ -71,7 +71,9 @@ def run(data, finish="stop", status=200, first=None):
     done = subprocess.run([sys.executable, "/read-one"], input=data, capture_output=True, env={**os.environ, "PYTHONPATH": "/python"})
     images = [Image.open(io.BytesIO(base64.b64decode(c["image_url"]["url"].split(",")[1])))
              for m in sent for c in m["messages"][0]["content"] if c["type"] == "image_url"]
-    return {"asked": [m["temperature"] for m in sent], "out": done.stdout.decode(), "err": done.stderr.decode()[-300:], "pages": [i.size for i in images],
+    return {"asked": [m["temperature"] for m in sent], "apple": ["apple_serial" in m["response_format"]["json_schema"]["schema"]["properties"] for m in sent],
+            "same": all(("apple_serial" in p) == ("apple_serial" in m["response_format"]["json_schema"]["schema"]["properties"]) and "{" not in p
+                        for m in sent for p in [m["messages"][0]["content"][-1]["text"]]), "out": done.stdout.decode(), "err": done.stderr.decode()[-300:], "pages": [i.size for i in images],
             "darkest": min([i.convert("L").getextrema()[0] for i in images], default=255)}
 cases = {"png": run(picture("PNG")), "jpeg": run(picture("JPEG")), "heic": run(picture("HEIF")), "pdf": run(pdf(2)), "filled form": run(filled_form()),
          "long pdf": run(pdf(6)), "huge page": run(pdf(1, (14400, 14400))), "text": run(b"Secrettext"), "nothing": run(b""),
@@ -151,6 +153,7 @@ def main():
     for name in ("text", "nothing", "broken pdf", "cut off", "bomb", "no model, broken pdf"):
         check("%s fails, and says nothing else" % name, cases[name]["out"].strip() == '{"status": "failed"}' and "Secret" not in cases[name]["err"], cases[name])
     check("an unusable answer is asked for once more", results["second try"]["status"] == "read" and cases["second try"]["asked"] == [0, 0.3], cases["second try"])
+    check("the second question leaves out the Apple fields", cases["second try"]["apple"] == [True, False] and cases["second try"]["same"], cases["second try"])
     check("and not a third time", cases["cut off"]["asked"] == [0, 0.3] and cases["png"]["asked"] == [0], cases["cut off"])
     for name in ("model error", "no model"):
         check("%s is our fault" % name, results[name] == {"status": "unavailable"}, cases[name])
