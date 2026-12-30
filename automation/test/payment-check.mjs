@@ -103,11 +103,12 @@ const fetching = JSON.parse(readFileSync(new URL('../n8n/payments-fetch.json', i
 const shape = (answer, before = []) => new Function('$input', '$', fetching.nodes.find((node) => node.name === 'Keep what the check needs').parameters.jsCode)(
   { first: () => ({ json: answer }) }, () => ({ all: () => before.map((json) => ({ json })) })).map((item) => item.json);
 const stored = (id) => `https://opencollective.com/api/files/${id}`;
-const node = (extra = {}) => ({ id: 'exp_7', legacyId: 7, type: 'RECEIPT', onHold: false, description: 'Lunch', payee: { name: 'Secretpayee' },
+const node = (extra = {}) => ({ id: 'exp_7', legacyId: 7, type: 'RECEIPT', status: 'APPROVED', createdAt: '2026-12-10T00:00:00Z', onHold: false, description: 'Lunch', payee: { name: 'Secretpayee' },
   amountV2: { valueInCents: 4685, currency: 'EUR' }, account: { slug: 'sample', name: 'Sample Collective' },
   items: [{ incurredAt: '2026-12-10T00:00:00Z', url: stored('f1'), amountV2: { valueInCents: 4685, currency: 'EUR' } }],
   attachedFiles: [], invoiceFile: null, ...extra });
-const answer = (...nodes) => ({ data: { expenses: { totalCount: nodes.length, nodes } } });
+const answer = (...nodes) => ({ data: { expenses: { totalCount: nodes.length, nodes }, ready: { totalCount: nodes.length, nodes } } });
+const unpaid = (extra) => shape({ data: { expenses: { totalCount: 1, nodes: [node(extra)] }, ready: { totalCount: 0, nodes: [] } } });
 const throws = (value) => { try { shape(value); return ''; } catch (error) { return error.message; } };
 const [shaped] = shape(answer(node({ attachedFiles: [{ url: stored('f1') }, { url: `${stored('f2')}?expenseId=x` }], invoiceFile: { url: stored('f3') } })));
 check('every document is listed once', JSON.stringify([shaped.items[0].files, shaped.attached_files].flat().map((f) => f.id)) === '["f1","f2","f3"]', shaped);
@@ -122,11 +123,22 @@ check('no payee goes on', !JSON.stringify(shaped).includes('Secretpayee'), shape
 check('a fetched expense that matches is ok', judged({ ...shaped, attached_files: [], readings: { f1: reading } }).verdict === 'ok', shaped);
 const [foreign] = shape(answer(node({ items: [{ ...node().items[0], url: 'https://evil.example/api/files/f1' }] })));
 check('a document kept elsewhere is never linked or read', !JSON.stringify(foreign).includes('evil') && judged({ ...foreign, readings: {} }).verdict === 'not_checked', foreign);
-check('an expense on hold is left out', shape(answer(node({ onHold: true }))).length === 0);
+const poor = { inAccountCurrency: { valueInCents: 4685, currency: 'EUR' }, account: { ...node().account, stats: { balance: { valueInCents: 854, currency: 'EUR' } } } };
+check('an expense without the money is reported and says so', unpaid(poor)[0].notes.join() === 'Not enough money: the Collective has 8.54 EUR, and this needs 46.85 EUR', unpaid(poor));
+check('money is no fault of the documents', judged({ ...unpaid(poor)[0], readings: { f1: reading } }).verdict === 'ok'
+  && message({ ...unpaid(poor)[0], readings: { f1: reading } }).includes('Not enough money'));
+check('an expense on hold or without a tax form is reported and says so', unpaid({ onHold: true, requiredLegalDocuments: ['US_TAX_FORM'] })[0].notes.length === 2);
+check('one that cannot be paid for another reason is reported too', unpaid()[0].notes.length === 1 && shape(answer(node()))[0].notes.length === 0);
+check('an old one waits until it can be paid', unpaid({ createdAt: '2024-05-01T00:00:00Z' }).length === 0 && shape(answer(node({ createdAt: '2024-05-01T00:00:00Z' }))).length === 1);
+check('one that is not approved is left out', unpaid({ status: 'PENDING' }).length === 0);
 check('no expenses is no error', shape(answer()).length === 0);
 check('an error from Open Collective stops the run', throws({ errors: [{ message: 'nope' }], data: null }).includes('nope'));
 check('a token that sees no documents stops the run', throws(answer(node({ items: [{ ...node().items[0], url: null }] }))).includes('scope'));
-check('a list cut short stops the run', throws({ data: { expenses: { totalCount: 300, nodes: [node()] } } }).includes('Raise the limit'));
+check('a list cut short stops the run', throws({ data: { expenses: { totalCount: 300, nodes: [node()] }, ready: { totalCount: 0, nodes: [] } } }).includes('Raise the limit'));
+const sorting = JSON.parse(readFileSync(new URL('../n8n/payments-readings.json', import.meta.url))).nodes.find((n) => n.name === 'Sort what was read and what comes next').parameters.jsCode;
+const sorted = (type) => new Function('$input', '$', sorting)({ all: () => [{ json: expense({ check_id: '7.ab', type }) }] },
+  () => ({ first: () => ({ json: { readings: {}, seen: [] } }) }))[0].json;
+check('the documents of a grant are never read, and it is still reported', sorted('GRANT').next.length === 0 && sorted('GRANT').ready.length === 1 && sorted('RECEIPT').next.length === 1);
 const writes = fetching.nodes.filter((n) => /mutation/i.test(JSON.stringify(n.parameters)));
 check('nothing writes to Open Collective', writes.length === 0, writes);
 process.exit(failed ? 1 : 0);

@@ -1985,6 +1985,35 @@
           "expense_id": 1004,
           "draft": "Sample draft",
           "check_id": "sample-1004.0a1b2c3d"
+        },
+        {
+          "type": "RECEIPT",
+          "amount_cents": 4685,
+          "currency": "EUR",
+          "description": "Train to the contributor meeting",
+          "collective_name": "Sample Collective",
+          "url": "https://opencollective.com/sample-collective/expenses/1090",
+          "items": [
+            {
+              "amount_cents": 4685,
+              "currency": "EUR",
+              "files": [
+                {
+                  "id": "sample-1001",
+                  "url": "https://opencollective.com/api/files/sample-1001"
+                }
+              ]
+            }
+          ],
+          "attached_files": [],
+          "verdict": "ok",
+          "findings": [],
+          "expense_id": 1090,
+          "draft": "",
+          "check_id": "sample-1090.0a1b2c3d",
+          "notes": [
+            "Not enough money: the Collective has 8.54 EUR, and this needs 46.85 EUR"
+          ]
         }
       ]
     }

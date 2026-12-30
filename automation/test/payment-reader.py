@@ -118,7 +118,8 @@ class World:
                 return (202, {"task": {"id": "t"}}) if rest else (204, None)
             return 200, {"server": server}
         if path == "/oc/graphql/v2":
-            return (200, {"data": {"expenses": {"totalCount": len(self.expenses), "nodes": self.expenses}}}) \
+            return (200, {"data": {"expenses": {"totalCount": len(self.expenses), "nodes": self.expenses},
+                                 "ready": {"totalCount": len(self.expenses), "nodes": self.expenses}}}) \
                 if headers.get("Personal-Token") == "oc-secret" else (401, {})
         if path.startswith("/oc/api/files/"):
             name = path.rsplit("/", 1)[1]
@@ -207,7 +208,7 @@ def workflows(outside):
 
 
 def expense(number, *files, total=1000):
-    return {"id": "exp_%d" % number, "legacyId": number, "type": "RECEIPT", "onHold": False, "description": "Expense %d" % number,
+    return {"id": "exp_%d" % number, "legacyId": number, "type": "RECEIPT", "status": "APPROVED", "createdAt": "2026-12-01T00:00:00Z", "onHold": False, "description": "Expense %d" % number,
             "amountV2": {"valueInCents": total * len(files), "currency": "EUR"}, "account": {"slug": "sample", "name": "Sample"},
             "items": [{"incurredAt": "2026-12-01", "url": "https://opencollective.com/api/files/" + f,
                        "amountV2": {"valueInCents": total, "currency": "EUR"}} for f in files],

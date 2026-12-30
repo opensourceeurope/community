@@ -293,7 +293,7 @@
           "__rl": true,
           "mode": "list",
           "value": "REPLACE_WITH_PAYMENTS_FETCH_ID",
-          "cachedResultName": "payments 1 — fetch: reads the expenses ready to pay and their documents from Open Collective"
+          "cachedResultName": "payments 1 — fetch: reads the approved expenses and their documents from Open Collective"
         },
         "workflowInputs": {
           "mappingMode": "defineBelow",

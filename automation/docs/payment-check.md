@@ -33,7 +33,7 @@ expense then waits on Open Collective until the submitter updates it.
 ## What happens to a document
 
 1. The document stays on Open Collective, where the submitter uploaded it.
-2. On working days, when an expense waits for its check, OSE's automation creates a new
+2. On working days, when an approved expense waits for its check, OSE's automation creates a new
    server at Scaleway.
 3. The server fetches the document over an encrypted connection and holds it in memory.
 4. The model reads it on that server and returns the fields.
