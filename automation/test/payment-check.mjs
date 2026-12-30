@@ -102,6 +102,14 @@ check('the draft asks for each fix', ["the seller's address", '41.20 EUR', 'edit
 check('the draft repeats no text from a document', !every.some((e) => /Secretseller|A-1/.test(e.draft)));
 check('every finding is a paragraph of its own', rendered(wrong).blocks.length === 6 && !/[^\n]\n[^\n]/.test(rendered(wrong).text), rendered(wrong).text);
 
+// Apple's own pages, for a document that names Apple as the seller.
+const fruit = message(expense({}, { seller: 'Apple Distribution International Ltd.' }));
+check('an Apple invoice points to Apple', fruit.includes('Document 1 names Apple') && fruit.includes('<https://checkcoverage.apple.com/|') && fruit.includes('/shop/order/list|'), fruit);
+check('another seller does not', !message(expense()).includes('Apple') && !message(expense({}, { seller: 'Pineapple Bar' })).includes('Apple'));
+check('the seller text itself goes nowhere', !fruit.includes('Distribution'), fruit);
+const second = judged(expense({ items: [item('f1'), item('f2')], readings: { f1: reading, f2: { ...reading, seller: 'APPLE', number: 'B-2' } } }));
+check('the document is numbered as in the message', second.apple.join() === '2', second.apple);
+
 // The sanctions screen of the payee.
 const nodes = (name, items, others) => new Function('$input', '$', code(name))({ all: () => items.map((json) => ({ json })) },
   (other) => ({ all: () => others[other].map((json) => ({ json })) })).map((entry) => entry.json);

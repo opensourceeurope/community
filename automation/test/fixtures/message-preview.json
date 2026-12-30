@@ -2097,6 +2097,37 @@
           "check_id": "sample-1096.0a1b2c3d",
           "sanctions_check": "failed",
           "sanctions_matches": []
+        },
+        {
+          "type": "RECEIPT",
+          "amount_cents": 4685,
+          "currency": "EUR",
+          "description": "Laptop",
+          "collective_name": "Sample Collective",
+          "url": "https://opencollective.com/sample-collective/expenses/1001",
+          "items": [
+            {
+              "amount_cents": 4685,
+              "currency": "EUR",
+              "files": [
+                {
+                  "id": "sample-1001",
+                  "url": "https://opencollective.com/api/files/sample-1001"
+                }
+              ]
+            }
+          ],
+          "attached_files": [],
+          "verdict": "ok",
+          "findings": [],
+          "expense_id": 1097,
+          "draft": "",
+          "check_id": "sample-1097.0a1b2c3d",
+          "sanctions_check": "clear",
+          "sanctions_matches": [],
+          "apple": [
+            1
+          ]
         }
       ]
     }
