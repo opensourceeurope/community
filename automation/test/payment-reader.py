@@ -177,8 +177,8 @@ def workflows(outside):
            "payments-gpu-server.json": "testserver000000", "payments-readings.json": "testreadings0000"}
     for name in FILES:
         text = open(os.path.join(AUTOMATION, "n8n", name)).read()
-        for old, new in (("REPLACE_WITH_PAYMENTS_FETCH_ID", ids["payments-fetch.json"]),
-                         ("REPLACE_WITH_PAYMENTS_REPORT_ID", ids["payments-report.json"]),
+        for old, new in (("kf2fdpso5dGgM3rd", ids["payments-fetch.json"]),
+                         ("i8eIPU5oP3M3IGdu", ids["payments-report.json"]),
                          ("https://api.scaleway.com", outside + "/scw"),
                          ("https://api.opencollective.com", outside + "/oc"),
                          ("$now.setZone('Europe/Berlin')",
