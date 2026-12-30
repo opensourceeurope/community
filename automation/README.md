@@ -973,7 +973,8 @@ the last one. Every later reminder is `reminder-again.md`. An applicant who
 submitted a page within the last day is still at work, so no reminder or
 escalation goes out until a day has passed since the row last changed. Reminders
 go to the address the invitation went to, not to the contact address from an
-unfinished form, which nobody has confirmed.
+unfinished form, which nobody has confirmed. The closing email and a question from
+Slack follow the same rule, and use the contact address once the form is submitted.
 
 The closing email follows the decision on Open Collective. Open Collective
 reports every rejection the same way, so the row sets which rejection email the

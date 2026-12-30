@@ -480,7 +480,8 @@ The following rules are specific to OSE and add to that skill:
   - A sanctions screen that sends more than a legal name, or a
     model request that reads a `sanctions_` column
   - A follow-up that skips a started form, reminds someone still filling it in,
-    or an invitation or reminder that prefers the unconfirmed contact address
+    or an email that prefers the contact address before the form is submitted
+  - A closing email to an applicant neither invited nor with a submitted form
 
   `check-workflows.py` reads only the exports. Run it locally before you push.
 - Change a workflow in its export, never on the instance. There is no staging:
