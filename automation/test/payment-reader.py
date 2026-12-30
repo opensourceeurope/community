@@ -301,6 +301,10 @@ def unpacked(server):
 def story(world, tick, send, base):
     print("== no server is started without a reason")
     check("nothing starts on a Saturday", not world.servers and not any("graphql" in p for _, p in world.calls), world.calls)
+    world.expenses = [expense(9, "a")]
+    tick("2026-12-24T14:00:00+01:00")
+    check("switched on in the afternoon, it reports nothing as not read", not world.checked and not world.servers, world.checked)
+    world.expenses = []
     tick("2026-12-28T05:50:00+01:00")
     check("nothing starts before six", not world.servers)
     tick("2026-12-28T06:00:00+01:00")
