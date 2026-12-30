@@ -19,6 +19,7 @@ The model reads a document and fills in a fixed list of fields:
 - The kind of document, its number, and its date
 - The seller's name, and the customer's name with a tax number when one is printed beside it
 - The total, the currency, and the tax
+- For an Apple device: which kind it is, its serial number, and the order number
 - Whether it shows an address, a tax number, a description, and a reason for charging no tax
 
 Fixed rules, not the AI, then compare these fields with the expense and with
@@ -48,8 +49,9 @@ listed above pass through n8n, which removes them within minutes. Slack and
 [OSE's own table](data-tables.md#ose_payment_checks) keep the expense's title, the Collective,
 the amount, and what was found, such as a missing date or a different total. They do not
 repeat a name, an address, or a tax number from the document. There is one exception: a
-message says when the seller is Apple, so that the reviewer can compare the invoice with
-Apple's own lookup pages.
+message about an Apple purchase says so, and shows the device's serial number and the order
+number, so that the reviewer can look them up on Apple's website. The table does not keep
+those numbers.
 
 ## What happens to the payee's name
 
@@ -85,8 +87,9 @@ protection law.
 
 ## How it is tested
 
-Tests use only made-up documents. A change to what runs on the server is first tried by hand
-on a real GPU server. After the documents are read, the disk and the log are searched for
+Tests use only made-up documents. A change to how the server runs or protects a document
+is first tried by hand on a real GPU server. A change to the fields the model fills in may go
+live without that. After the documents are read, the disk and the log are searched for
 pieces of them, and none may be found. [Testing the payment check](../README.md#testing-the-payment-check)
 describes the other tests.
 

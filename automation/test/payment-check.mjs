@@ -102,13 +102,24 @@ check('the draft asks for each fix', ["the seller's address", '41.20 EUR', 'edit
 check('the draft repeats no text from a document', !every.some((e) => /Secretseller|A-1/.test(e.draft)));
 check('every finding is a paragraph of its own', rendered(wrong).blocks.length === 6 && !/[^\n]\n[^\n]/.test(rendered(wrong).text), rendered(wrong).text);
 
-// Apple's own pages, for a document that names Apple as the seller.
-const fruit = message(expense({}, { seller: 'Apple Distribution International Ltd.' }));
-check('an Apple invoice points to Apple', fruit.includes('Document 1 names Apple') && fruit.includes('<https://checkcoverage.apple.com/|') && fruit.includes('/shop/order/list|'), fruit);
+// Apple's own pages, for an Apple device from any seller, and for a document of Apple.
+const laptop = { apple_device: 'mac', apple_serial: 'C02XK1ABCDEF', apple_order: 'W1234567890' };
+const mac = judged(expense({}, laptop));
+const macText = message(expense({}, laptop));
+check('an Apple device is never ok before a person compared it', mac.verdict === 'check' && !mac.draft, mac);
+check('the message carries both numbers and both pages', ['is for a Mac', '`C02XK1ABCDEF`', '`W1234567890`', '<https://checkcoverage.apple.com/|', '/shop/order/list|', 'must show a Mac'].every((part) => macText.includes(part))
+  && !macText.includes('by hand'), macText);
+check('letters Apple never prints become digits', judged(expense({}, { ...laptop, apple_serial: 'CO2XKIABCDEF' })).apple[0].serial === 'C02XK1ABCDEF');
+const shown = (extra) => judged(expense({}, { ...laptop, ...extra })).apple[0];
+check('an order number is no serial number, and nothing else passes as one', ['W1234567890', '<!channel>', 'C02XK1ABCDEF<', 'SHORT'].every((apple_serial) => shown({ apple_serial }).serial === ''));
+check('an order number has one form', ['W12', 'X1234567890', 'W1234567890|x'].every((apple_order) => shown({ apple_order }).order === ''));
+check('missing numbers are said', message(expense({}, { apple_device: 'iphone' })).includes('Look for it on the document, or ask the submitter'));
+const fruit = expense({}, { seller: 'Apple Distribution International Ltd.' });
+check('another document of Apple points there too, and stays ok', judged(fruit).verdict === 'ok' && message(fruit).includes('may be for an Apple device') && !message(fruit).includes('Distribution'), message(fruit));
+check('a number alone needs a person too', judged(expense({}, { apple_serial: 'C02XK1ABCDEF' })).verdict === 'check' && judged(expense({}, { apple_device: null, apple_serial: null, apple_order: null })).verdict === 'ok');
 check('another seller does not', !message(expense()).includes('Apple') && !message(expense({}, { seller: 'Pineapple Bar' })).includes('Apple'));
-check('the seller text itself goes nowhere', !fruit.includes('Distribution'), fruit);
-const second = judged(expense({ items: [item('f1'), item('f2')], readings: { f1: reading, f2: { ...reading, seller: 'APPLE', number: 'B-2' } } }));
-check('the document is numbered as in the message', second.apple.join() === '2', second.apple);
+const second = judged(expense({ items: [item('f1'), item('f2')], readings: { f1: reading, f2: { ...reading, ...laptop, number: 'B-2' } } }));
+check('the document is numbered as in the message', second.apple.map((one) => one.n).join() === '2', second.apple);
 
 // The sanctions screen of the payee.
 const nodes = (name, items, others) => new Function('$input', '$', code(name))({ all: () => items.map((json) => ({ json })) },

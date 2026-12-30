@@ -2118,15 +2118,60 @@
             }
           ],
           "attached_files": [],
-          "verdict": "ok",
-          "findings": [],
+          "verdict": "check",
+          "findings": [
+            "An Apple device has to be compared with Apple by hand"
+          ],
           "expense_id": 1097,
           "draft": "",
           "check_id": "sample-1097.0a1b2c3d",
           "sanctions_check": "clear",
           "sanctions_matches": [],
           "apple": [
-            1
+            {
+              "n": 1,
+              "device": "mac",
+              "serial": "C02XK1ABCDEF",
+              "order": "W1234567890"
+            }
+          ]
+        },
+        {
+          "type": "RECEIPT",
+          "amount_cents": 4685,
+          "currency": "EUR",
+          "description": "Phone",
+          "collective_name": "Sample Collective",
+          "url": "https://opencollective.com/sample-collective/expenses/1001",
+          "items": [
+            {
+              "amount_cents": 4685,
+              "currency": "EUR",
+              "files": [
+                {
+                  "id": "sample-1001",
+                  "url": "https://opencollective.com/api/files/sample-1001"
+                }
+              ]
+            }
+          ],
+          "attached_files": [],
+          "verdict": "check",
+          "findings": [
+            "An Apple device has to be compared with Apple by hand"
+          ],
+          "expense_id": 1098,
+          "draft": "",
+          "check_id": "sample-1098.0a1b2c3d",
+          "sanctions_check": "clear",
+          "sanctions_matches": [],
+          "apple": [
+            {
+              "n": 1,
+              "device": "iphone",
+              "serial": "",
+              "order": ""
+            }
           ]
         }
       ]
