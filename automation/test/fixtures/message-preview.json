@@ -2106,7 +2106,7 @@
   },
   "Render the list of the day": {
     "feeds": {
-      "Choose what still waits": [
+      "Sort the approved expenses": [
         {
           "fresh": 3,
           "waiting": 2,
@@ -2119,7 +2119,22 @@
           "amount": {
             "valueInCents": 4685,
             "currency": "EUR"
-          }
+          },
+          "approved": 95,
+          "left": {
+            "before": 89,
+            "before_payable": 10,
+            "paid": 1,
+            "other": 0
+          },
+          "reasons": {
+            "money": 80,
+            "hold": 1,
+            "tax": 1,
+            "other": 0
+          },
+          "started": "2026-12-30T15:40:00Z",
+          "why": "money"
         },
         {
           "fresh": 3,
@@ -2133,7 +2148,22 @@
           "amount": {
             "valueInCents": 2142,
             "currency": "EUR"
-          }
+          },
+          "approved": 95,
+          "left": {
+            "before": 89,
+            "before_payable": 10,
+            "paid": 1,
+            "other": 0
+          },
+          "reasons": {
+            "money": 80,
+            "hold": 1,
+            "tax": 1,
+            "other": 0
+          },
+          "started": "2026-12-30T15:40:00Z",
+          "why": ""
         }
       ],
       "Get the link to each message": [
@@ -2142,6 +2172,76 @@
         },
         {
           "permalink": "https://sample.slack.com/archives/C0PAYMENTS/p1730000000000102"
+        }
+      ]
+    }
+  },
+  "Render what cannot be paid": {
+    "feeds": {
+      "Render the list of the day": [
+        {
+          "channel": "C0PAYMENTS"
+        }
+      ],
+      "Sort the approved expenses": [
+        {
+          "blocked": [
+            {
+              "slug": "sample-collective",
+              "name": "Sample <!channel> Collective",
+              "expenses": [
+                1001,
+                1002,
+                1003
+              ],
+              "cents": 13169,
+              "reasons": [
+                "money"
+              ],
+              "currency": "EUR",
+              "balance": {
+                "valueInCents": 37,
+                "currency": "EUR"
+              }
+            },
+            {
+              "slug": "sample-two",
+              "name": "sample.example",
+              "expenses": [
+                1004
+              ],
+              "cents": 27760,
+              "reasons": [
+                "money"
+              ],
+              "currency": "EUR",
+              "balance": {
+                "valueInCents": 0,
+                "currency": "EUR"
+              }
+            },
+            {
+              "slug": "sample-three",
+              "name": "Sample Three",
+              "expenses": [
+                1005
+              ],
+              "cents": 5000,
+              "reasons": [
+                "hold"
+              ],
+              "currency": "EUR",
+              "balance": {
+                "valueInCents": 90000,
+                "currency": "EUR"
+              }
+            }
+          ]
+        }
+      ],
+      "Remember that the list was posted": [
+        {
+          "ts": "1730000000.000200"
         }
       ]
     }
