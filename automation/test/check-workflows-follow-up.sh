@@ -67,9 +67,11 @@ fresh
 change "Mark escalated" 'p["filters"]["conditions"].pop()'
 expect "an escalation that ignores the stage" "Mark escalated: does not match the stage"
 
-fresh
-change "Render reminder" 'p["jsCode"] = p["jsCode"].replace("row.applicant_email || row.contact_email", "row.contact_email || row.applicant_email")'
-expect "a reminder to the unconfirmed address" "Render reminder: must prefer applicant_email"
+for node in "Render form invitation" "Render reminder"; do
+  fresh
+  change "$node" 'p["jsCode"] = p["jsCode"].replace("row.applicant_email || row.contact_email", "row.contact_email || row.applicant_email")'
+  expect "$node to the unconfirmed address" "$node: must prefer applicant_email"
+done
 
 if [ "$failures" -gt 0 ]; then
   echo "check-workflows-follow-up: $failures case(s) failed"

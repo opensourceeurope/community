@@ -114,8 +114,8 @@ CHECKS = """\
 13. A started form is followed up like an unopened one. In followup.json, both
    reads of the invited rows must take form_invited and form_started, both due
    filters must hold a form_started row back by its updatedAt, Mark escalated
-   must match the stage that was read, and the reminder must prefer
-   applicant_email over the unconfirmed address from the form. Applications
+   must match the stage that was read, and the invitation and the reminder must
+   prefer applicant_email over the unconfirmed address from the form. Applications
    whose form was started once got no reminder and no escalation at all.
 
 14. The system prompts in git are the ones in the workflows. Every section of every
@@ -928,10 +928,11 @@ def check_form_follow_up(workflow, problems):
             for c in found.get("filters", {}).get("conditions", [])):
         fail(problems, workflow, "Mark escalated",
              "does not match the stage it read, so it can overwrite a submitted form")
-    found = parameters("Render reminder")
-    if found is not None and "row.applicant_email || row.contact_email" not in found.get("jsCode", ""):
-        fail(problems, workflow, "Render reminder",
-             "must prefer applicant_email over the unconfirmed contact_email")
+    for name in ("Render form invitation", "Render reminder"):
+        found = parameters(name)
+        if found is not None and "row.applicant_email || row.contact_email" not in found.get("jsCode", ""):
+            fail(problems, workflow, name,
+                 "must prefer applicant_email over the unconfirmed contact_email")
 
 
 EMAIL_TEMPLATE = re.compile(r"`(Subject: [^`]*)`")

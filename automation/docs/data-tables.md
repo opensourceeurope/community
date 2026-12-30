@@ -50,7 +50,7 @@ The following table lists the columns of `ose_applications`:
 | `ai_applicant_message` | String | AI review | Applicant-facing text from the model. Used in the `advised-wrong-host` and `advised-not-open-source` email templates. Never presented as a decision. |
 | `ai_model` | String | AI review | The model identifier used for this review (`AI_MODEL`), so old verdicts stay traceable after a model or prompt change. |
 | `ai_reviewed_at` | Date | AI review | When the review ran. |
-| `contact_email` | String | form workflow | Given by the applicant on form page 1. Distinct from `applicant_email`. This is who the applicant says to contact, which may differ from the address the Open Collective application came from. Personal data. |
+| `contact_email` | String | form workflow | Given by the applicant on form page 1. Distinct from `applicant_email`. This is who the applicant says to contact, which may differ from the address the Open Collective application came from. Nobody has confirmed it, so the invitation and the form reminders go to `applicant_email` when there is one. Personal data. |
 | `alternative_admin_name` | String | form workflow | Optional, asked on form page 5 and shown again on page 6: someone else who could also administer the Collective. Empty when the applicant left it blank. Personal data. |
 | `alternative_admin_email` | String | form workflow | Optional, asked on form page 5 and shown again on page 6: that second admin's email address. Empty when the applicant left it blank. Personal data. |
 | `admin_countries` | String | form workflow | Where each admin lives, as the applicant answered on the admin page after page 4 and again on page 6. One line per admin, `Name (@slug): Country`, then `Other admins: ...` when the applicant named admins the list lacked. On a row whose `oc_admins` is empty it holds the applicant's free-text answer instead. Posted in the Slack thread, never sent to the model. Personal data. |
@@ -164,7 +164,10 @@ then the escalation branch:
 1. `applied`: intake has created the row.
 2. `reviewed`: the AI review has run.
 3. `form_invited`: the form invitation has been sent.
-4. `form_started`: the applicant has submitted at least one form page. Until
+4. `form_started`: the applicant was invited and has submitted at least one form
+   page. The form is public, so page 1 can arrive before the invitation. The row
+   then keeps `applied` or `reviewed`, so the review and the invitation still
+   happen, and apply 3 moves it here instead of to `form_invited`. Until
    the last page arrives, an invited row gets the same reminders and escalation as
    `form_invited`, counted from the invitation, but never within a day of the
    row's last change, so nobody is reminded while filling in the form.

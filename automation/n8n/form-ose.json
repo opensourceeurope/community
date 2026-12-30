@@ -300,8 +300,55 @@
           "mappingMode": "defineBelow",
           "value": {
             "contact_email": "={{ $('Derive slug').item.json.contact_email }}",
-            "stage": "form_started",
             "form_page": 1
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "notes": "Leaves the stage to the node after it, because a row that still waits for its invitation has to keep its stage."
+    },
+    {
+      "id": "5d0c7a52-3f0e-4c1b-9a36-2b7f0e6d1c84",
+      "name": "Set the stage to form_started, once invited",
+      "notes": "apply 2 and apply 3 find a row by the stages applied and reviewed. Someone can open the public form before the invitation, and moving the row on then would leave it with no review, no invitation and no reminder. apply 3 sets form_started itself when it invites such a row.",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1328,
+        -416
+      ],
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ose_applications"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "slug",
+              "keyValue": "={{ $('Derive slug').item.json.slug }}"
+            },
+            {
+              "keyName": "stage",
+              "condition": "neq",
+              "keyValue": "applied"
+            },
+            {
+              "keyName": "stage",
+              "condition": "neq",
+              "keyValue": "reviewed"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "stage": "form_started"
           },
           "matchingColumns": [],
           "schema": []
@@ -1438,6 +1485,11 @@
     "Mark form started": {
       "main": [
         [
+          {
+            "node": "Set the stage to form_started, once invited",
+            "type": "main",
+            "index": 0
+          },
           {
             "node": "Which kind of applicant?",
             "type": "main",

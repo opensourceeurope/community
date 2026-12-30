@@ -250,7 +250,10 @@ The following rules are specific to OSE and add to that skill:
   ask for like any activation. Every stage keeps its schedule, so a lost
   hand-off must cost one sweep interval, never an application. Stages move
   forward only. Writes are idempotent: insert only for a new slug, and guard
-  terminal updates on the current stage.
+  terminal updates on the current stage. The form is public, so anyone can send
+  page 1 at any stage and with any address. Page 1 never moves a row out of
+  `applied` or `reviewed`, where apply 2 and apply 3 look for it, and the
+  invitation goes to `applicant_email` first.
 - A stage claims its row before it does the work. Before the first expensive
   step (the model call in apply 2 and apply 5, the email in apply 3, the Open
   Collective decision in apply 6), it stamps its claim column with an update
@@ -476,7 +479,7 @@ The following rules are specific to OSE and add to that skill:
   - A sanctions screen that sends more than a legal name, or a
     model request that reads a `sanctions_` column
   - A follow-up that skips a started form, reminds someone still filling it in,
-    or mails its unconfirmed contact address
+    or an invitation or reminder that prefers the unconfirmed contact address
 
   `check-workflows.py` reads only the exports. Run it locally before you push.
 - Change a workflow in its export, never on the instance. There is no staging:
@@ -571,7 +574,7 @@ the `new-instance` skill in `.claude/skills/` describes.
   `check-inactive-workflows.py`,
   `check-workflow-recovery.py`, and `sync-workflows.py` stub every external
   command. `automation/test/bootstrap-smoke.sh`, `caddy-routes.sh`,
-  `public-webhooks.py`, and `refused-email.py` need Docker. CI runs all of them and
+  `public-webhooks.py`, `refused-email.py`, and `early-form-start.py` need Docker. CI runs all of them and
   `tofu validate`. Each test fails loudly when a helper dies under `set -e`, because a silent stop reads as a pass.
 - Back up off the box before a manual change to it. A change the deploy does not
   make, such as moving an existing box onto the timer, starts with a fresh dump
