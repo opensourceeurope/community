@@ -377,11 +377,11 @@ The following rules are specific to OSE and add to that skill:
   set or not, which looks exactly like a missing name.
 - An outcome the applicant did not ask for tells them nothing. `approved`
   and `rejected` email the applicant, who is owed the answer, but only once the
-  pipeline has invited them to the form. A decision that lands before the
-  invitation, such as a move from another host approved on the spot, sends
+  pipeline has invited them to the form or they have submitted it. A decision that
+  lands before both, such as a move from another host approved on the spot, sends
   neither the invitation nor a closing email. Two things prevent both emails:
   apply 3 checks Open Collective just before inviting, and the decision branch
-  routes a never-invited row to a record with no email node. `resigned` is not a
+  routes a row neither invited nor submitted to a record with no email node. `resigned` is not a
   decision, so its branch ends at the data table and Slack thread with no email
   node, and a misread host costs only a row edit. Keep any future outcome
   of this kind on a branch that cannot reach a send.
@@ -423,7 +423,8 @@ The following rules are specific to OSE and add to that skill:
   uses production Open Collective data. DRY_RUN protects mail, not state: a test
   still advances real rows, so a row marked `form_invited` never gets its real
   invitation, and a rehearsal submission puts the tester's address in
-  `contact_email`, which the closing email prefers over `applicant_email`.
+  `contact_email`, which the closing email after a submitted form prefers over
+  `applicant_email`.
   Delete any row a rehearsal touched rather than repairing it. The sweep
   recreates it, and clearing timestamps alone leaves the address behind.
 - Email copy lives in `automation/emails/*.md` and is embedded verbatim in the

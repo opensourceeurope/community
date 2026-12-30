@@ -981,9 +981,9 @@ applicant reads:
 
 | Decision | Row | Template |
 |---|---|---|
-| approved or rejected | `form_invited_at` empty | none |
-| approved | `form_invited_at` set, the payout check found a payout problem | `decision-approved-payout-problem.md` |
-| approved | `form_invited_at` set, anything else | `decision-approved.md` |
+| approved or rejected | `form_invited_at` and `form_submitted_at` empty | none |
+| approved | one of them set, the payout check found a payout problem | `decision-approved-payout-problem.md` |
+| approved | one of them set, anything else | `decision-approved.md` |
 | rejected | `form_invited_at` set, `form_submitted_at` empty | `decision-rejected-no-response.md` |
 | rejected | anything else | `decision-rejected.md` |
 
@@ -999,7 +999,7 @@ The no-response email is for an applicant who was invited to the form and never
 sent it back. The pipeline never rejects anything itself. A person rejects on
 Open Collective, usually after the escalation in Slack. The email then tells
 the applicant that OSE closed the application for lack of a response. A
-decision before any invitation sends no email at all. The pipeline never wrote
+decision before any invitation or submitted form sends no email at all. The pipeline never wrote
 to that applicant, and Open Collective tells the Collective about the decision
 itself. The usual case is a Collective moving from another host, agreed with
 OSE in advance and approved within a minute of applying. apply 3 checks Open

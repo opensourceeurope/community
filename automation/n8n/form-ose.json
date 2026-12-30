@@ -312,7 +312,7 @@
     {
       "id": "5d0c7a52-3f0e-4c1b-9a36-2b7f0e6d1c84",
       "name": "Set the stage to form_started, once invited",
-      "notes": "apply 2 and apply 3 find a row by the stages applied and reviewed. Someone can open the public form before the invitation, and moving the row on then would leave it with no review, no invitation and no reminder. apply 3 sets form_started itself when it invites such a row.",
+      "notes": "apply 2 and apply 3 find a row by the stages applied and reviewed. Someone can open the public form before the invitation, and moving the row on then would leave it with no review, no invitation and no reminder. apply 3 sets form_started itself when it invites such a row. The later stages are left alone too, for a form that is sent twice at once.",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
@@ -342,6 +342,31 @@
               "keyName": "stage",
               "condition": "neq",
               "keyValue": "reviewed"
+            },
+            {
+              "keyName": "stage",
+              "condition": "neq",
+              "keyValue": "form_submitted"
+            },
+            {
+              "keyName": "stage",
+              "condition": "neq",
+              "keyValue": "awaiting_decision"
+            },
+            {
+              "keyName": "stage",
+              "condition": "neq",
+              "keyValue": "approved"
+            },
+            {
+              "keyName": "stage",
+              "condition": "neq",
+              "keyValue": "rejected"
+            },
+            {
+              "keyName": "stage",
+              "condition": "neq",
+              "keyValue": "resigned"
             }
           ]
         },

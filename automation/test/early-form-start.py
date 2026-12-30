@@ -43,6 +43,10 @@ def image():
     return re.search(r"^\s*image:\s*(docker\.n8n\.io/n8nio/n8n:\S+)\s*$", open(compose).read(), re.M).group(1)
 
 
+# Invited, and not part of FORM, so only the real form moves it.
+STILL_INVITED = {"slug": "still-invited", "stage": "form_invited"}
+
+
 def node(name, kind, version, parameters, y=0):
     return {"id": name, "name": name, "type": "n8n-nodes-base." + kind, "typeVersion": version,
             "position": [0, y], "parameters": parameters}
@@ -91,6 +95,7 @@ def reachable(file, start, stop):
 def workflows():
     start = [{"slug": s, "stage": s, "contact_email": ""} for s in FORM]
     start += [dict({"slug": s, "stage": v[0]}, **({"form_page": v[1]} if v[1] else {})) for s, v in INVITE.items()]
+    start.append(STILL_INVITED)
     fields = [name for name in COLUMNS if name in ("slug", "stage", "form_page")]
     setup = flow("setup", [
         node("Table", "dataTable", 1.1, {"resource": "table", "operation": "create", "tableName": TABLE["value"],
@@ -176,7 +181,9 @@ def main():
         for _ in range(wait):
             try:
                 request = urllib.request.Request(f"http://127.0.0.1:{port}/webhook/{path}", b"", method="POST")
-                return json.load(urllib.request.urlopen(request, timeout=60))
+                body = urllib.request.urlopen(request, timeout=60).read()
+                if body.lstrip()[:1] in (b"[", b"{"):  # not "n8n is starting up"
+                    return json.loads(body)
             except urllib.error.HTTPError as error:
                 if error.code not in (404, 503):
                     raise SystemExit(f"{path} failed: {error.read().decode()[:500]}\n" + docker("logs", "--tail", "30", name))
@@ -197,6 +204,7 @@ def main():
             port = docker("port", name, "5678/tcp").splitlines()[0].rsplit(":", 1)[1]
             answers = {f["id"]: post(f["id"]) for f in flows}
             page_two = send_page_one(port, "reviewed")
+            send_page_one(port, "still-invited")
             after = {row["slug"]: row["stage"] for row in post("read")}
         finally:
             subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True)
@@ -210,6 +218,7 @@ def main():
           sorted(s for s in FORM if rows[s]["form_page"] == 1 and rows[s]["contact_email"] == s + "@typed.example"), open_form)
     check("the real form shows page 2 to someone not invited yet", "Repository URL" in page_two, True)
     check("and their application still waits for the invitation", after["reviewed"], "reviewed")
+    check("an invited applicant is at form_started while page 2 is still open", after["still-invited"], "form_started")
     for slug, (_, _, stage) in INVITE.items():
         check(f"invited, {slug}: the stage is {stage}", rows[slug]["stage"], stage)
     check("every invitation is recorded", sorted(s for s in rows if rows[s]["form_invited_at"]), sorted(INVITE))
