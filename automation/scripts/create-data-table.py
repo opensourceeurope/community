@@ -12,8 +12,8 @@ column on the instance that the document does not list is reported and left
 alone. Running it twice changes nothing the second time.
 
 Reads the instance URL from N8N_API_URL and the API key from N8N_API_KEY, or
-from the file named by N8N_API_KEY_FILE. The key needs the dataTable:read,
-dataTable:create and dataTableColumn:create scopes.
+from the file named by N8N_API_KEY_FILE. The key needs the dataTable:list,
+dataTable:read, dataTable:create, dataTableColumn:read and dataTableColumn:create scopes.
 
   create-data-table.py --dry-run   report what it would create, change nothing
   create-data-table.py             create the table or the missing columns

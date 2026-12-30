@@ -27,11 +27,15 @@ MAP = {
     "VmIvEVoGXsD3zP85": "ops-weekly-digest.json",
     "8G9DRzhfQ4cVZTp6": "decide-from-slack.json",
     "qLS8SRYrWnnXL4Ox": "sanctions-screening.json",
+    "kf2fdpso5dGgM3rd": "payments-fetch.json",
+    "PknaArdxJ0YthAzp": "payments-gpu-server.json",
+    "GiDNLWiHAePf5Hcf": "payments-readings.json",
+    "i8eIPU5oP3M3IGdu": "payments-report.json",
 }
 # An export the deploy has not created yet has no id. It waits here, and moves
 # into MAP in the pull request after the deploy creates it. check-workflows.py
 # check 11 fails an export that is in neither.
-NOT_YET_DEPLOYED = {"payments-fetch.json", "payments-gpu-server.json", "payments-readings.json", "payments-report.json"}
+NOT_YET_DEPLOYED = set()
 OUTDIR = "automation/n8n"
 
 

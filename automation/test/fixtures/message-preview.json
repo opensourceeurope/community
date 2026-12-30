@@ -2052,7 +2052,7 @@
           "user_id": "U0DECIDER",
           "channel": "C0PAYMENTS",
           "thread_ts": "1730000000.000100",
-          "decision": "accepted"
+          "decision": "paid"
         }
       ]
     }
@@ -2080,6 +2080,68 @@
       "Release the payment claim": [
         {
           "check_id": "sample-1002.0a1b2c3d"
+        }
+      ]
+    }
+  },
+  "Render the note about the start": {
+    "feeds": {
+      "Keep what the check needs": [
+        {
+          "notes": [],
+          "check_id": "sample-1001.0a1b2c3d"
+        },
+        {
+          "notes": [],
+          "check_id": "sample-1002.0a1b2c3d"
+        },
+        {
+          "notes": [
+            "Not enough money"
+          ],
+          "check_id": "sample-1003.0a1b2c3d"
+        }
+      ]
+    }
+  },
+  "Render the list of the day": {
+    "feeds": {
+      "Choose what still waits": [
+        {
+          "fresh": 3,
+          "waiting": 2,
+          "any": true,
+          "channel": "C0PAYMENTS",
+          "ts": "1730000000.000101",
+          "checked_at": "2026-12-28T07:10:00Z",
+          "collective_name": "Sample Collective",
+          "description": "Hosting <!channel> & domains",
+          "amount": {
+            "valueInCents": 4685,
+            "currency": "EUR"
+          }
+        },
+        {
+          "fresh": 3,
+          "waiting": 2,
+          "any": true,
+          "channel": "C0PAYMENTS",
+          "ts": "1730000000.000102",
+          "checked_at": "2026-12-29T07:10:00Z",
+          "collective_name": "sample.example",
+          "description": "Taxi to the contributor meeting",
+          "amount": {
+            "valueInCents": 2142,
+            "currency": "EUR"
+          }
+        }
+      ],
+      "Get the link to each message": [
+        {
+          "permalink": "https://sample.slack.com/archives/C0PAYMENTS/p1730000000000101"
+        },
+        {
+          "permalink": "https://sample.slack.com/archives/C0PAYMENTS/p1730000000000102"
         }
       ]
     }

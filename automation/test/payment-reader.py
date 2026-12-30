@@ -58,6 +58,7 @@ class World:
         self.servers, self.disks, self.expenses, self.checked, self.posts = {}, {}, [], [], []
         self.calls, self.stock, self.boots, self.slack_works, self.price = [], "available", True, True, 23500000
         self.slack_refuses, self.slack_tries, self.alerts = None, [], []
+        self.before, self.lists, self.names_work = [], [], True
 
     def answer(self, method, path, headers, body):
         path, _, query = path.partition("?")
@@ -82,6 +83,8 @@ class World:
         if path.endswith("/volumes"):
             return 200, {"volumes": list(self.disks.values())}
         if "/volumes/" in path and method == "PATCH":
+            if not self.names_work:
+                return 500, {}
             self.disks[path.rsplit("/", 1)[1]]["name"] = json.loads(body)["name"]
             return 200, {}
         if "/volumes/" in path and method == "DELETE":
@@ -127,14 +130,21 @@ class World:
                 return 403, {}
             return 200, {"url": "https://bucket.s3.us-west-1.amazonaws.com/%s?signed=1" % name}
         if path == "/checked":
-            return 200, {"ids": [row["check_id"] for row in self.checked]}
+            return 200, {"ids": [row["check_id"] for row in self.checked + self.before]}
+        if path == "/rows":
+            return 200, {"rows": [{"checked_at": self.now, **r} for r in self.checked + self.before]}
         if path == "/remember":
-            self.checked.append(json.loads(body))
+            row = json.loads(body)
+            (self.checked if "verdict" in row else self.before).append(row)
             return 200, {}
         if path == "/alert":
             self.alerts.append(json.loads(body)["workflow"]["name"])
             return 200, {}
         if path == "/slack":
+            if "check_id" not in json.loads(body):
+                if self.slack_works:
+                    self.lists.append(json.loads(body)["text"])
+                return (200, {"ok": True}) if self.slack_works else (500, {})
             self.slack_tries.append(json.loads(body)["check_id"])
             if path == "/slack" and (not self.slack_works or self.slack_tries[-1].startswith(str(self.slack_refuses))):
                 return 500, {}
@@ -169,8 +179,8 @@ def workflows(outside):
            "payments-gpu-server.json": "testserver000000", "payments-readings.json": "testreadings0000"}
     for name in FILES:
         text = open(os.path.join(AUTOMATION, "n8n", name)).read()
-        for old, new in (("REPLACE_WITH_PAYMENTS_FETCH_ID", ids["payments-fetch.json"]),
-                         ("REPLACE_WITH_PAYMENTS_REPORT_ID", ids["payments-report.json"]),
+        for old, new in (("kf2fdpso5dGgM3rd", ids["payments-fetch.json"]),
+                         ("i8eIPU5oP3M3IGdu", ids["payments-report.json"]),
                          ("https://api.scaleway.com", outside + "/scw"),
                          ("https://api.opencollective.com", outside + "/oc"),
                          ("$now.setZone('Europe/Berlin')",
@@ -190,7 +200,10 @@ def workflows(outside):
                 become("code", 2, {"jsCode": "const seen = await this.helpers.httpRequest({ url: '%s/checked', json: true });\n"
                                              "return $input.all().filter((i) => !seen.ids.includes(i.json.check_id));" % outside})
             elif node["type"].endswith("dataTable") and node["parameters"]["operation"] == "get":
-                become("code", 2, {"jsCode": "return [{ json: {} }];"})
+                become("code", 2, {"jsCode": "const all = await this.helpers.httpRequest({ url: '%s/rows', json: true });\n"
+                                             "return all.rows.map((json) => ({ json }));" % outside})
+            elif node["type"].endswith("slack") and node["parameters"].get("operation") == "getPermalink":
+                become("code", 2, {"jsCode": "return $input.all().map((i) => ({ json: { permalink: 'https://sample.slack.com/archives/C0PAY/p' + i.json.ts } }));"})
             elif node["type"].endswith("dataTable"):
                 become("httpRequest", 4.5, {"method": "POST", "url": outside + "/remember", "sendBody": True,
                                             "specifyBody": "json", "jsonBody": "={{ JSON.stringify($json) }}", "options": {}})
@@ -266,7 +279,8 @@ def main():
                 world.calls.clear()
                 return send("/webhook/tick?now=" + when.replace("+", "%2B"))
 
-            for _ in range(60):  # Saturday: nothing to do, but it answers once published
+            world.expenses = [expense(100, "a"), expense(101, "a")]
+            for _ in range(60):  # Saturday: it only notes down what is approved, and answers once published
                 if tick("2026-12-26T07:00:00+01:00")[0] == 200:
                     break
                 time.sleep(1)
@@ -300,6 +314,9 @@ def unpacked(server):
 
 def story(world, tick, send, base):
     print("== no server is started without a reason")
+    check("nothing starts for what was approved before the check was switched on", not world.servers and sorted(r.get("expense_id", "") for r in world.before) == ["", "exp_100", "exp_101"], world.before)
+    check("which is said once", len(world.lists) == 1 and "not checked here*: 2" in world.lists[0], world.lists)
+    tick("2026-12-26T07:10:00+01:00")
     check("nothing starts on a Saturday", not world.servers and not any("graphql" in p for _, p in world.calls), world.calls)
     world.expenses = [expense(9, "a")]
     tick("2026-12-24T14:00:00+01:00")
@@ -307,12 +324,14 @@ def story(world, tick, send, base):
     world.expenses = []
     tick("2026-12-28T05:50:00+01:00")
     check("nothing starts before six", not world.servers)
+    world.expenses = [expense(100, "a"), expense(101, "a")]
     tick("2026-12-28T06:00:00+01:00")
-    check("nothing starts when no expense waits", not world.servers and ("POST", "/oc/graphql/v2") in world.calls, world.calls)
+    check("nothing starts and nothing is said when no expense waits", not world.servers and len(world.lists) == 1 and ("POST", "/oc/graphql/v2") in world.calls, world.lists)
     world.expenses = [expense(1, "a", "b"), expense(2, "refused"), expense(3, *["m%d" % i for i in range(14)]), expense(4, "z")]
     world.stock = "shortage"
     tick("2026-12-28T06:10:00+01:00")
     check("no stock creates nothing", not world.servers, world.calls)
+    check("the list of the day comes in the morning", len(world.lists) == 2 and "*4 new*" in world.lists[1] and "nothing else is waiting" in world.lists[1], world.lists)
     world.stock, world.price = "available", 26000000
     tick("2026-12-28T06:11:00+01:00")
     check("a GPU above the agreed price creates nothing", not world.servers, world.calls)
@@ -434,9 +453,12 @@ def story(world, tick, send, base):
     status = tick("2026-12-28T12:00:00+01:00")[0]
     check("a disk it did not create is reported and kept", status == 500 and len(world.disks) == 1, status)
     world.disks = {}
+    check("the list comes once a day", len(world.lists) == 2, world.lists)
     world.slack_works = False
-    world.expenses.append(expense(6, "q"))
+    world.expenses = [e for e in world.expenses if e["id"] != "exp_3"] + [expense(6, "q")]
+    world.names_work = False
     tick("2026-12-29T06:00:00+01:00")
+    check("a list that Slack refuses holds up no server", len(world.lists) == 2 and len(world.servers) == 1, world.servers)
     server = next(iter(world.servers.values()))
     settings, _ = unpacked(server)
     os.environ.update(SERVER_ID=server["id"], TOKEN=settings["TOKEN"])
@@ -444,6 +466,20 @@ def story(world, tick, send, base):
     rounds.clear()
     reader.main()
     check("without Slack the server stops asking, and the expense waits", len(rounds) == 2 and len(world.checked) == 5, rounds)
+    world.slack_works = True
+    world.checked.append({"check_id": "exp_4.newer", "expense_id": "exp_4", "verdict": "ok", "slack_thread_ts": "2.1", "slack_channel_id": "C0PAY",
+                          "checked_at": "2026-12-29T06:20:00+01:00", "decision": "paid"})
+    for row in world.checked[:5]:
+        row["checked_at"] = "2026-12-28T10:10:00+01:00"
+    # The silent server is deleted after its hour, then its disk, and then a run can start again.
+    unnamed = [d for d in world.disks.values() if d["name"] != "ose-payment-check"]
+    tick("2026-12-29T07:10:00+01:00")
+    tick("2026-12-29T07:20:00+01:00")
+    check("a disk that could not be named is deleted too", len(unnamed) == 1 and not world.disks, (unnamed, world.disks))
+    tick("2026-12-29T07:30:00+01:00")
+    said = world.lists[2] if len(world.lists) == 3 else ""
+    check("the list is tried again, without what was paid or whose newest message was marked as paid", "*1 new*" in said and "*3 still waiting*" in said
+          and said.count("|Open the message>") == 3 and not re.search(r"Expense (3|4|100)\b", said), world.lists[2:])
 
 
 def leftovers(home):

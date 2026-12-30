@@ -429,7 +429,7 @@ fi
 # minute after that finds n8n still booting although it changed nothing itself.
 # When n8n already answers, this costs two requests.
 # ---------------------------------------------------------------------------
-n8n_down="the n8n API at $N8N_API_URL did not answer on /api/v1/workflows and /api/v1/data-tables with JSON. The deploy key needs the workflow:list and dataTable:read scopes"
+n8n_down="the n8n API at $N8N_API_URL did not answer on /api/v1/workflows and /api/v1/data-tables with JSON. The deploy key needs the workflow:list and dataTable:list scopes"
 if [ "$dry_run" = true ]; then
   wait_for_n8n || die "$n8n_down"
 else
@@ -447,7 +447,7 @@ if [ -f "$TABLE" ]; then
   table_args=()
   [ "$dry_run" = true ] && table_args+=(--dry-run)
   python3 "$TABLE" ${table_args[@]+"${table_args[@]}"} \
-    || die "could not bring the data tables up to date, so the workflows were not synced. The deploy key needs the dataTable:read, dataTable:create and dataTableColumn:create scopes"
+    || die "could not bring the data tables up to date, so the workflows were not synced. The deploy key needs the dataTable:list, dataTable:read, dataTable:create, dataTableColumn:read and dataTableColumn:create scopes"
 else
   echo "WARNING: no $TABLE, so no data table column was added" >&2
 fi

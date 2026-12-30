@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs the Accept and Request changes path of a payment check in a real n8n.
+"""Runs the Mark as paid and Request changes path of a payment check in a real n8n.
 
 The committed nodes and their wiring run as they are, from a click or a submitted
 dialog to the Slack reply. Stand-ins of the same name replace the nodes that call
@@ -90,14 +90,14 @@ REFUSED = {"errors": [{"message": "This personal token is not pre-authorized for
 EFFECTS = (CLAIM, SEND, RECORD, RELEASE, OPEN, REFUSE, REPLY)
 CASES = [
     ("Request changes opens with the draft", {"event": click("request_changes")}, {OPEN}, "Please fix the total."),
-    ("Accept opens and says it does not pay", {"event": click("accept")}, {OPEN}, "does not pay"),
-    ("somebody else cannot open a dialog", {"event": click("accept", user="U9")}, {REFUSE}, "SLACK_DECIDERS"),
-    ("a decided check opens nothing", {"event": click("accept"), "row": dict(ROW, decision="accepted")}, {REFUSE}, "already has a decision"),
-    ("an unknown check opens nothing", {"event": click("accept"), "row": {}}, {REFUSE}, "not in the table"),
+    ("Mark as paid opens and says it sends no money", {"event": click("paid")}, {OPEN}, "sends no money"),
+    ("somebody else cannot open a dialog", {"event": click("paid", user="U9")}, {REFUSE}, "SLACK_DECIDERS"),
+    ("a decided check opens nothing", {"event": click("paid"), "row": dict(ROW, decision="paid")}, {REFUSE}, "already has a decision"),
+    ("an unknown check opens nothing", {"event": click("paid"), "row": {}}, {REFUSE}, "not in the table"),
     ("changes go to Open Collective and are recorded", {"event": submit("changes_requested", "Fix <b>this</b>\nplease"), "answer": INCOMPLETE},
      {CLAIM, SEND, RECORD, REPLY}, "requested changes"),
-    ("accept without a text sends nothing", {"event": submit("accepted")}, {CLAIM, RECORD, REPLY}, "accepted this"),
-    ("accept with a text posts a comment", {"event": submit("accepted", "Thanks"), "answer": {"data": {"createComment": {"id": "c1"}}}},
+    ("paid without a text sends nothing", {"event": submit("paid")}, {CLAIM, RECORD, REPLY}, "marked it as paid"),
+    ("paid with a text posts a comment", {"event": submit("paid", "Thanks"), "answer": {"data": {"createComment": {"id": "c1"}}}},
      {CLAIM, SEND, RECORD, REPLY}, "comment is on the expense"),
     ("a refusal releases the claim and says why", {"event": submit("changes_requested", "x"), "answer": REFUSED},
      {CLAIM, SEND, RELEASE, REPLY}, "pre-authorized for 2FA"),
@@ -106,12 +106,12 @@ CASES = [
     ("another status is not a success", {"event": submit("changes_requested", "x"), "answer": {"data": {"processExpense": {"status": "APPROVED"}}}},
      {CLAIM, SEND, RELEASE, REPLY}, "no clear answer"),
     ("changes without a text are refused", {"event": submit("changes_requested", "  ")}, {REPLY}, "empty"),
-    ("somebody removed from the list is refused", {"event": submit("accepted", user="U9")}, {REPLY}, "SLACK_DECIDERS"),
-    ("a second decision is refused", {"event": submit("accepted"), "row": dict(ROW, decision="accepted")}, {REPLY}, "already has a decision"),
+    ("somebody removed from the list is refused", {"event": submit("paid", user="U9")}, {REPLY}, "SLACK_DECIDERS"),
+    ("a second decision is refused", {"event": submit("paid"), "row": dict(ROW, decision="paid")}, {REPLY}, "already has a decision"),
     ("an older message about a changed expense sends nothing", {"event": submit("changes_requested", "x"),
      "checks": [ROW, dict(ROW, check_id="exp_1.ffff", checked_at="2026-12-29T07:00:00.000Z")]}, {REPLY}, "newer message"),
-    ("the newest message still decides", {"event": submit("accepted"),
-     "checks": [ROW, dict(ROW, check_id="exp_1.ffff", checked_at="2026-12-27T07:00:00.000Z")]}, {CLAIM, RECORD, REPLY}, "accepted this"),
+    ("the newest message still decides", {"event": submit("paid"),
+     "checks": [ROW, dict(ROW, check_id="exp_1.ffff", checked_at="2026-12-27T07:00:00.000Z")]}, {CLAIM, RECORD, REPLY}, "marked it as paid"),
     ("a lost claim sends nothing", {"event": submit("changes_requested", "x"), "claimed": {}}, {CLAIM, REPLY}, "same moment"),
 ]
 

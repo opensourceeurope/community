@@ -69,6 +69,7 @@ def pages(data):
         import pypdfium2
 
         document = pypdfium2.PdfDocument(data)
+        document.init_forms()  # or a form somebody filled in shows as an empty one
         count, images = len(document), []
         for index in range(min(count, MAX_PAGES)):
             page = document[index]

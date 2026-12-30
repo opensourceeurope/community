@@ -253,7 +253,7 @@
         "workflowId": {
           "__rl": true,
           "mode": "list",
-          "value": "REPLACE_WITH_PAYMENTS_FETCH_ID",
+          "value": "kf2fdpso5dGgM3rd",
           "cachedResultName": "payments 1 — fetch: reads the approved expenses and their documents from Open Collective"
         },
         "workflowInputs": {
@@ -306,7 +306,7 @@
         "workflowId": {
           "__rl": true,
           "mode": "list",
-          "value": "REPLACE_WITH_PAYMENTS_REPORT_ID",
+          "value": "i8eIPU5oP3M3IGdu",
           "cachedResultName": "payments 4 — report: compares each expense with its documents and OSE's rules, and posts the result to Slack"
         },
         "workflowInputs": {
