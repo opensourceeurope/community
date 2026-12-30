@@ -30,6 +30,7 @@ const cases = [
   ['a wrong amount', expense({}, { total: '41.20' }), 'check', 'asks for 46.85 EUR, and the document shows 41.20 EUR'],
   ['a part of a receipt', expense({}, { total: '90.00' }), 'check', 'A part of a receipt is allowed'],
   ['another currency', expense({}, { currency: 'USD' }), 'check', 'is in EUR, and the document in USD'],
+  ['a receipt without a tax number', expense({}, { seller_tax_id: false }), 'check', "tax or company number"],
   ['a rate nobody checked', expense({ amount_cents: 50000, items: [item('a', 4685, { currency: 'USD' })] }, { currency: 'USD' }), 'check', '500.00 EUR would be paid'],
   ['a date that differs', expense({}, { date: '2026-11-10' }), 'check', 'is dated 2026-11-10, and the expense says 2026-12-10'],
   ['a date in the future', expense({ items: [item('f1', 4685, { incurred_at: '2027-02-01' })] }, { date: '2027-02-01' }), 'check', 'in the future'],
@@ -87,9 +88,9 @@ const rendered = (value) => run('Render the payment check message', [{ check_id:
 const buttons = (value) => rendered(value).blocks.filter((block) => block.type === 'actions').flatMap((block) => block.elements);
 const wrong = expense({}, { total: '41.20', seller_address: false });
 const pressed = (value) => buttons(value).map((b) => b.action_id.replace('ose_payment_', '')).join();
-check('a problem offers changes first', pressed(wrong) === 'request_changes,accept', buttons(wrong));
-check('an unread document offers changes first', pressed(expense({ readings: {} })) === 'request_changes,accept');
-check('a match offers accept first', pressed(expense()) === 'accept,request_changes', buttons(expense()));
+check('a problem offers changes first', pressed(wrong) === 'request_changes,paid', buttons(wrong));
+check('an unread document offers changes first', pressed(expense({ readings: {} })) === 'request_changes,paid');
+check('a match offers paid first', pressed(expense()) === 'paid,request_changes', buttons(expense()));
 check('a button carries the id of the check alone', buttons(wrong).concat(buttons(expense())).every((b) => b.value === '7.ab'));
 const many = rendered(expense({ items: [item('f1', 4685, { files: Array.from({ length: 60 }, (_, i) => file('f'.repeat(60) + i)) })] }));
 check('many documents fit into the blocks Slack takes', many.blocks.length <= 50 && many.blocks.every((b) => !b.text || b.text.text.length <= 3000)
@@ -101,7 +102,7 @@ check('every finding is a paragraph of its own', rendered(wrong).blocks.length =
 // What Open Collective answers, and what goes on.
 const fetching = JSON.parse(readFileSync(new URL('../n8n/payments-fetch.json', import.meta.url)));
 const shape = (answer, before = []) => new Function('$input', '$', fetching.nodes.find((node) => node.name === 'Keep what the check needs').parameters.jsCode)(
-  { first: () => ({ json: answer }) }, () => ({ all: () => before.map((json) => ({ json })) })).map((item) => item.json);
+  { first: () => ({ json: answer }) }, () => ({ all: () => before.map((json) => ({ decision: 'changes_requested', check_id: 'x', ...json })).map((json) => ({ json })) })).map((item) => item.json);
 const stored = (id) => `https://opencollective.com/api/files/${id}`;
 const node = (extra = {}) => ({ id: 'exp_7', legacyId: 7, type: 'RECEIPT', status: 'APPROVED', createdAt: '2026-12-10T00:00:00Z', onHold: false, description: 'Lunch', payee: { name: 'Secretpayee' },
   amountV2: { valueInCents: 4685, currency: 'EUR' }, account: { slug: 'sample', name: 'Sample Collective' },
@@ -129,9 +130,13 @@ check('money is no fault of the documents', judged({ ...unpaid(poor)[0], reading
   && message({ ...unpaid(poor)[0], readings: { f1: reading } }).includes('Not enough money'));
 check('an expense on hold or without a tax form is reported and says so', unpaid({ onHold: true, requiredLegalDocuments: ['US_TAX_FORM'] })[0].notes.length === 2);
 check('one that cannot be paid for another reason is reported too', unpaid()[0].notes.length === 1 && shape(answer(node()))[0].notes.length === 0);
-check('an old one waits until it can be paid', unpaid({ createdAt: '2024-05-01T00:00:00Z' }).length === 0 && shape(answer(node({ createdAt: '2024-05-01T00:00:00Z' }))).length === 1);
-check('one that is not approved is left out', unpaid({ status: 'PENDING' }).length === 0);
-check('no expenses is no error', shape(answer()).length === 0);
+const signed = (query) => shape(answer(node({ type: 'INVOICE', invoiceFile: { url: 'https://opencollective.com/api/files/abc?' + query } })))[0].check_id;
+check('a new signature on the same file is no new version', signed('a=1') === signed('a=2'));
+check('only an empty table makes the first run', shape(answer(node()))[0].first === true && shape(answer(node()), [{ expense_id: 'exp_8', decision: null }])[0].first === false);
+check('a paid check does not count as a return', shape(answer(node()), [{ expense_id: 'exp_7', decision: 'paid' }])[0].check_id === shape(answer(node()))[0].check_id);
+check('one that is not approved is left out', unpaid({ status: 'PENDING' }).every((e) => !e.check_id));
+check('no expenses is no error', shape(answer(), [{ expense_id: 'exp_8' }]).length === 0)
+check('a first look that finds nothing still counts as the first', JSON.stringify(shape(answer())) === '[{"first":true}]');
 check('an error from Open Collective stops the run', throws({ errors: [{ message: 'nope' }], data: null }).includes('nope'));
 check('a token that sees no documents stops the run', throws(answer(node({ items: [{ ...node().items[0], url: null }] }))).includes('scope'));
 check('a list cut short stops the run', throws({ data: { expenses: { totalCount: 300, nodes: [node()] }, ready: { totalCount: 0, nodes: [] } } }).includes('Raise the limit'));

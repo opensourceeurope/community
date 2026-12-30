@@ -883,14 +883,17 @@ offers scopes, give it the following scopes and nothing else:
 - `workflow:read`
 - `workflow:create`
 - `workflow:update`
+- `dataTable:list`
 - `dataTable:read`
 - `dataTable:create`
+- `dataTableColumn:read`
 - `dataTableColumn:create`
 - `execution:list`
 
 `workflow:create` lets the deploy add a
-workflow a merge brings, inactive. `dataTable:read` and
-`dataTableColumn:create` let it add the columns a merge brings, and
+workflow a merge brings, inactive. `dataTable:list`, `dataTable:read`, and
+`dataTableColumn:read` let it compare the live tables with the documentation.
+`dataTableColumn:create` lets it add the columns a merge brings, and
 `dataTable:create` a table that does not exist yet, as
 [What an infra change does](#what-an-infra-change-does) describes.
 `execution:list` lets the recovery check read whether a run failed, as
@@ -1660,7 +1663,8 @@ fails between the two. The Open Collective token rotates as in
 
 ## The payment check credential
 
-`payments 1` reads expenses with the credential `oc-expenses`, `payments 3` gets the links
+`payments 1` reads expenses with the credential `oc-expenses`, `payments 2` asks with it which
+are still approved, `payments 3` gets the links
 to their documents with it, and apply 6 uses it to
 mark an expense Incomplete or to comment on it. It is separate from `oc-host-admin`,
 so the token that can change expenses is used nowhere else.

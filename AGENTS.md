@@ -151,7 +151,7 @@ The following rules are specific to OSE and add to that skill:
   `ose_payment_checks`, only amounts, dates, currencies, and missing parts.
   apply 6 answers the buttons for people in `SLACK_DECIDERS`, checked on the click
   and on submit. Request changes marks the expense Incomplete with the text the
-  person sent, and Accept posts a comment only when they wrote one. These are the
+  person sent, and Mark as paid posts a comment only when they wrote one. These are the
   only writes, through the `oc-expenses` credential. Its owner is the author the
   submitter sees. Never add a call that pays, approves, or rejects an expense.
   The payments workflows save no execution data, because a run holds what was
