@@ -35,6 +35,11 @@ CC-BY-4.0, except `automation/`, which is MIT-licensed software.
 - Judge what the repository holds from `origin/main`, never from the shared main
   checkout, which can be many commits behind. Fetch before you call a file
   missing or stale.
+- Give every CI job a name no other workflow uses. GitHub requires a check by its
+  job name, and two jobs with one name cannot be told apart. Renaming or removing a
+  required job, or putting a `paths` filter on its workflow, leaves pull requests
+  waiting for a check that never reports, until the branch protection of `main`
+  changes too. Say so in the pull request.
 - Have a fresh agent try to break a change before you call it ready to merge. Give
   it the diff and not your conclusion. The author's own tests share the author's
   blind spots.
