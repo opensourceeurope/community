@@ -31,6 +31,9 @@ mv "$LAB/clipboard.new" "$LAB/clipboard.now"
 EOF
 cat > "$BIN/ssh" <<'EOF'
 #!/usr/bin/env bash
+while [ "${1#-}" != "$1" ]; do
+  case "$1" in -o) shift 2 ;; -O) exit 0 ;; -fN) shift ;; *) echo "unexpected ssh option $1" >&2; exit 9 ;; esac
+done
 echo "$1" >> "$LAB/ssh-hosts"; echo "$2" >> "$LAB/ssh-commands"
 [ "${STUB_SSH_RC:-0}" -eq 0 ] || exit "$STUB_SSH_RC"
 HOME="$BOX" bash -c "$2"

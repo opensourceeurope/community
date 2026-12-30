@@ -71,7 +71,7 @@ read_vault_key() {
 # Reads the line the way backup.sh does, so both see the same key.
 box_public() {
   # shellcheck disable=SC2029
-  ssh "debian@$HOST" "sed -n 's/^[[:space:]]*BACKUP_AGE_RECIPIENT[[:space:]]*=[[:space:]]*//p' $ENV_FILE" | tail -n 1 | tr -d "\"'[:space:]"
+  ssh -o ControlPath="$WORK/ssh" "debian@$HOST" "sed -n 's/^[[:space:]]*BACKUP_AGE_RECIPIENT[[:space:]]*=[[:space:]]*//p' $ENV_FILE" | tail -n 1 | tr -d "\"'[:space:]"
 }
 
 if [ "$command" = check ]; then
@@ -96,11 +96,18 @@ fi
 # --- rehearse ---------------------------------------------------------------
 SCRATCH=ose_restore_check
 COMPOSE='docker compose --project-directory ~/community/automation/infra exec -T postgres'
+QUIET='docker compose --project-directory ~/community/automation/infra exec -T -e "PGOPTIONS=-c log_min_messages=panic -c log_min_error_statement=panic" postgres'
 # on_box <command>: bash with pipefail, so no stage can fail unseen.
+# Every call shares the connection opened first. A key with a passphrase then asks once,
+# and the cleanup needs no new login. The alive messages notice a network that is gone.
 on_box() {
   # shellcheck disable=SC2029
-  ssh "debian@$HOST" "set -euo pipefail; $1"
+  ssh -o ControlPath="$WORK/ssh" -o ServerAliveInterval=15 "debian@$HOST" "set -euo pipefail; $1"
 }
+connect() {
+  ssh -o ControlMaster=yes -o ControlPersist=yes -o ControlPath="$WORK/ssh" -o ServerAliveInterval=15 -fN "debian@$HOST"
+}
+disconnect() { ssh -o ControlPath="$WORK/ssh" -O exit "debian@$HOST" 2>/dev/null || true; }
 # sql <database> <query>: the query goes in on stdin, so nothing has to survive two shells.
 sql() { printf '%s\n' "$2" | on_box "$COMPOSE psql -U n8n -d $1 -v ON_ERROR_STOP=1 -qtA"; }
 drop_scratch() { sql postgres "DROP DATABASE IF EXISTS $SCRATCH WITH (FORCE)" 2>/dev/null; }
@@ -109,46 +116,60 @@ counts() {
   local table
   table=$(sql "$1" "SELECT 'data_table_user_' || id FROM data_table WHERE name = 'ose_applications'") || return 1
   case "$table" in data_table_user_*[!0-9A-Za-z_]* | '') return 1 ;; data_table_user_?*) ;; *) return 1 ;; esac
-  sql "$1" "SELECT (SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema()), (SELECT count(*) FROM workflow_entity), (SELECT count(*) FROM credentials_entity), (SELECT count(*) FROM \"$table\")"
+  sql "$1" "SELECT (SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema()), (SELECT count(*) FROM pg_constraint WHERE connamespace = current_schema()::regnamespace) + (SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema()), (SELECT count(*) FROM workflow_entity), (SELECT count(*) FROM credentials_entity), (SELECT count(*) FROM \"$table\")"
 }
 
 if [ "$command" = rehearse ]; then
   read_vault_key
+  trap 'disconnect; rm -rf "$WORK"' EXIT
+  connect || stop "could not log in to $HOST. Nothing was changed"
   public=$(box_public) || stop "could not read the key's public half from the box"
   [ "$public" = "$VAULT_PUBLIC" ] || stop "the vault's key does not fit the box. Run: $SELF check"
   # The restored copy shares the disk with the live database, so it may not fill it.
   # shellcheck disable=SC2016
   found=$(on_box 'dump=; for f in ~/backups/n8n-*.sql.gz.age; do [ -f "$f" ] || continue; if [ -z "$dump" ] || [ "$f" -nt "$dump" ]; then dump=$f; fi; done; [ -n "$dump" ] || exit 0
-    echo "${dump##*/} $(( $(stat -c %s "$dump" 2>/dev/null || stat -f %z "$dump") / 1048576 )) $(df -Pm ~/backups | tail -n 1 | tr -s " " | cut -d " " -f 4)"') || stop "could not list the backups on the box"
-  read -r dump mib free <<< "$found" || true
+    echo "${dump##*/} $(( $(stat -c %s "$dump" 2>/dev/null || stat -f %z "$dump") / 1048576 )) $(df -Pm ~/backups | tail -n 1 | tr -s " " | cut -d " " -f 4) $(( ($(date +%s) - $(stat -c %Y "$dump" 2>/dev/null || stat -f %m "$dump")) / 3600 ))"') || stop "could not list the backups on the box"
+  read -r dump mib free hours <<< "$found" || true
   case "$dump" in n8n-*.sql.gz.age) ;; *) stop "the box has no encrypted backup. Take one first" ;; esac
   case "$dump" in *[!0-9A-Za-z.-]*) stop "unexpected backup name" ;; esac
+  case "$hours" in '' | *[!0-9]*) stop "could not read the age of the newest backup" ;; esac
+  # The timer runs once a day, so an older one means that backups have stopped.
+  [ "$hours" -lt 48 ] || stop "the newest backup, $dump, is $hours hours old. Find out why no newer one exists: ssh debian@$HOST 'journalctl -u ose-backup.service -n 20 --no-pager'"
   live_mib=$(sql postgres "SELECT pg_database_size('n8n') / 1048576") || stop "could not read the size of the live database"
   case "$live_mib:$free" in *[!0-9:]* | :* | *:) stop "could not read the sizes on the box" ;; esac
   need=$(( live_mib * 3 / 2 + 2048 ))
   [ "$free" -ge "$need" ] || stop "the rehearsal needs $need MiB free on the box, and only $free MiB is. Nothing was changed"
 
-  echo "Restoring $dump ($mib MiB) into the scratch database $SCRATCH. This can take several minutes."
-  trap 'drop_scratch || echo "The scratch database may still be on the box. Run this again to remove it." >&2; rm -rf "$WORK"' EXIT
+  echo "Restoring $dump ($mib MiB, $hours hours old) into the scratch database $SCRATCH. This can take several minutes."
+  trap 'drop_scratch || echo "The scratch database may still be on the box. Run this again to remove it." >&2; disconnect; rm -rf "$WORK"' EXIT
+  trap 'stop "interrupted, so this says nothing about the backup"' INT TERM HUP
   drop_scratch || stop "could not clear the scratch database"
   sql postgres "CREATE DATABASE $SCRATCH OWNER n8n" || stop "could not create the scratch database"
-  # Terse, because a full Postgres error quotes the row it failed on.
-  on_box "cat ~/backups/$dump" | age -d -i "$WORK/key" \
-    | on_box "gunzip | $COMPOSE psql -U n8n -d $SCRATCH -q -v ON_ERROR_STOP=1 -v VERBOSITY=terse > /dev/null" \
-    || stop "$dump did not restore. The live database was not touched"
+  # A Postgres error can quote the row it failed on, on the screen and in its own log. So
+  # only its code is shown, and the log is off for this session.
+  if ! on_box "cat ~/backups/$dump" | age -d -i "$WORK/key" 2> "$WORK/age" \
+    | on_box "gunzip | $QUIET psql -U n8n -d $SCRATCH -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate > /dev/null" 2> "$WORK/psql"; then
+    if [ "$(grep -c 'no identity matched' "$WORK/age" || true)" -gt 0 ]; then
+      stop "$dump was made with an older key. Take a new backup, then run this again: ssh debian@$HOST 'sudo systemctl start ose-backup.service'"
+    fi
+    grep -oE '^(psql:<stdin>:[0-9]+: )?ERROR: +[0-9A-Z]{5}$' "$WORK/psql" >&2 || true
+    stop "$dump did not restore, or the connection broke. The live database was not touched"
+  fi
   restored=$(counts "$SCRATCH") || stop "$dump loaded, but its tables could not be read"
   live=$(counts n8n) || stop "could not count in the live database"
-  IFS='|' read -r r_tables r_workflows r_credentials r_rows <<< "$restored"
-  IFS='|' read -r l_tables l_workflows l_credentials l_rows <<< "$live"
+  IFS='|' read -r r_tables r_rules r_workflows r_credentials r_rows <<< "$restored"
+  IFS='|' read -r l_tables l_rules l_workflows l_credentials l_rows <<< "$live"
   echo "              restored  live"
-  printf '%-13s %8s  %s\n' tables "$r_tables" "$l_tables" workflows "$r_workflows" "$l_workflows" \
+  printf '%-13s %8s  %s\n' tables "$r_tables" "$l_tables" 'keys, indexes' "$r_rules" "$l_rules" workflows "$r_workflows" "$l_workflows" \
     credentials "$r_credentials" "$l_credentials" applications "$r_rows" "$l_rows"
   for n in "$r_tables" "$r_workflows" "$r_credentials" "$r_rows"; do
     [ "${n:-0}" -gt 0 ] || stop "the restored database is missing something"
   done
-  [ "$r_tables" = "$l_tables" ] || stop "the number of tables differs. That is expected only if n8n was upgraded after this backup"
+  [ "$r_tables:$r_rules" = "$l_tables:$l_rules" ] || stop "the tables, keys or indexes differ. That is expected only if n8n was upgraded or got a new data table after this backup"
+  # A backup is at most two days old here, and rows are added, hardly ever removed.
+  [ $(( r_rows * 10 )) -ge $(( l_rows * 9 )) ] || stop "more than a tenth of the live applications are not in the backup"
   drop_scratch || stop "the backup restores, but the scratch database is still on the box. Run this again to remove it"
-  trap 'rm -rf "$WORK"' EXIT
+  trap 'disconnect; rm -rf "$WORK"' EXIT
   echo "OK: $dump restores. The scratch database is gone again."
   exit 0
 fi
