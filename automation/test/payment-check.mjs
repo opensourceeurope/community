@@ -113,9 +113,10 @@ check('letters Apple never prints become digits', judged(expense({}, { ...laptop
 const shown = (extra) => judged(expense({}, { ...laptop, ...extra })).apple[0];
 check('an order number is no serial number, and nothing else passes as one', ['W1234567890', '<!channel>', 'C02XK1ABCDEF<', 'SHORT'].every((apple_serial) => shown({ apple_serial }).serial === ''));
 check('an order number has one form', ['W12', 'X1234567890', 'W1234567890|x'].every((apple_order) => shown({ apple_order }).order === ''));
-check('missing numbers are said', message(expense({}, { apple_device: 'iphone' })).includes('Ask the submitter for it'));
+check('missing numbers are said', message(expense({}, { apple_device: 'iphone' })).includes('Look for it on the document, or ask the submitter'));
 const fruit = expense({}, { seller: 'Apple Distribution International Ltd.' });
-check('another document of Apple points there too, and stays ok', judged(fruit).verdict === 'ok' && message(fruit).includes('names Apple') && !message(fruit).includes('Distribution'), message(fruit));
+check('another document of Apple points there too, and stays ok', judged(fruit).verdict === 'ok' && message(fruit).includes('may be for an Apple device') && !message(fruit).includes('Distribution'), message(fruit));
+check('a number alone needs a person too', judged(expense({}, { apple_serial: 'C02XK1ABCDEF' })).verdict === 'check' && judged(expense({}, { apple_device: null, apple_serial: null, apple_order: null })).verdict === 'ok');
 check('another seller does not', !message(expense()).includes('Apple') && !message(expense({}, { seller: 'Pineapple Bar' })).includes('Apple'));
 const second = judged(expense({ items: [item('f1'), item('f2')], readings: { f1: reading, f2: { ...reading, ...laptop, number: 'B-2' } } }));
 check('the document is numbered as in the message', second.apple.map((one) => one.n).join() === '2', second.apple);
