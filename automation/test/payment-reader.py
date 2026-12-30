@@ -148,8 +148,10 @@ class World:
                 reply = "thread_ts" in message
                 if not self.slack_works or (reply and not self.threads_work):
                     return 500, {}
-                (self.threads if reply else self.lists).append(message["text"])
-                return 200, {"ok": True, "ts": "9.%d" % len(self.lists)}
+                (self.threads if reply else self.lists).append(message if reply else message["text"])
+                # As Slack answers: n8n's node renames the first ts, so only message.ts reaches the next node.
+                ts = "9.%d" % len(self.lists)
+                return 200, {"ok": True, "channel": "C0PAY", "ts": ts, "message": {"ts": ts, "text": message["text"]}}
             self.slack_tries.append(json.loads(body)["check_id"])
             if path == "/slack" and (not self.slack_works or self.slack_tries[-1].startswith(str(self.slack_refuses))):
                 return 500, {}
@@ -484,9 +486,7 @@ def story(world, tick, send, base):
     check("a disk that could not be named is deleted too", len(unnamed) == 1 and not world.disks, (unnamed, world.disks))
     # Two from before the start, one of them payable, and two others that cannot be paid yet.
     world.expenses += [expense(100, "a"), expense(101, "a")]
-    noticed = sum(a.startswith("payments 2") for a in world.alerts)
     world.unpayable = {"exp_100", "exp_6", "exp_2"}
-    world.threads_work = False
     tick("2026-12-29T07:30:00+01:00")
     said = world.lists[2] if len(world.lists) == 3 else ""
     check("the list is tried again, without what was paid or whose newest message was marked as paid", "*1 new*" in said and "*3 still waiting*" in said
@@ -494,9 +494,21 @@ def story(world, tick, send, base):
     check("it accounts for what it leaves out", "*1* marked as paid here, but still approved" in said
           and "*Cannot be paid yet: 3* of 7" in said and "status=APPROVED|" in said
           and "*Not listed above: 3* of 7" in said and "*2* approved before" in said and "*1 of them can be paid now*" in said, said)
-    check("a refused reply raises an alert, and the list is not posted twice", not world.threads and len(world.lists) == 3, world.threads)
-    tick("2026-12-29T07:40:00+01:00")
-    check("not on the next run either", len(world.lists) == 3 and sum(a.startswith("payments 2") for a in world.alerts) > noticed, world.alerts)
+    reply = world.threads[0] if len(world.threads) == 1 else {}
+    lines = "\n".join(b["text"]["text"] for b in (json.loads(reply["blocks"])["blocks"] if isinstance(reply.get("blocks"), str) else reply.get("blocks", [])))
+    check("a reply under the list names who cannot pay", str(reply.get("thread_ts")) == "9.3" and "3 expenses of 1 Collectives" in lines
+          and "`Sample`" in lines and "has 0.05 EUR" in lines and "too little money" in lines, world.threads)
+    # The next mornings have nothing new, so no server starts and each run reaches the list.
+    known = {r["expense_id"] for r in world.checked + world.before if r.get("expense_id")}
+    world.expenses = [e for e in world.expenses if e["id"] in known]
+    for hour in ("09:00", "09:10", "09:20"):
+        tick("2026-12-29T%s:00+01:00" % hour)
+    check("the same day has one list and one reply", len(world.lists) == 3 and len(world.threads) == 1, (world.lists[3:], world.threads[1:]))
+    noticed, world.threads_work = len(world.alerts), False
+    for minute in ("10", "20", "30"):
+        tick("2026-12-30T07:%s:00+01:00" % minute)
+    check("a refused reply raises one alert, and the list is not posted twice", len(world.lists) == 4 and len(world.threads) == 1
+          and len(world.alerts) == noticed + 1 and not world.servers, (world.lists[3:], len(world.threads), world.alerts[noticed:], list(world.servers)))
 
 
 def leftovers(home):
