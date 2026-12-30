@@ -38,9 +38,16 @@ master=
 while [ "${1#-}" != "$1" ]; do
   case "$1" in -o) shift 2 ;; -O) echo closed >> "$LAB/ssh-closed"; exit 0 ;; -fN) shift; master=1 ;; *) echo "unexpected ssh option $1" >&2; exit 9 ;; esac
 done
-[ -z "$master" ] || exit "$(cat "$LAB/login")"
+if [ -n "$master" ]; then
+  [ "$(cat "$LAB/cut")" != hang-login ] || { touch "$LAB/hanging"; sleep 2; }
+  exit "$(cat "$LAB/login")"
+fi
 echo "$2" >> "$LAB/ssh-commands"
-[ "$(cat "$LAB/cut")" = no ] || case "$2:$(cat "$LAB/cut")" in *gunzip*:hang) sleep 3; exit 255 ;; *gunzip*) kill -TERM "$(cat "$LAB/pid")"; sleep 1; exit 255 ;; esac
+[ "$(cat "$LAB/cut")" = no ] || case "$2:$(cat "$LAB/cut")" in
+  *gunzip*:hang-load) touch "$LAB/hanging"; sleep 2; exit 255 ;;
+  *:hang-counts) [ "$(grep -c gunzip "$LAB/ssh-commands")" -eq 0 ] || [ -e "$LAB/hanging" ] || case "$2" in *gunzip*) ;; *) touch "$LAB/hanging"; sleep 2 ;; esac ;;
+  *:hang-*) ;;
+  *gunzip*) kill -TERM "$(cat "$LAB/pid")"; sleep 1; exit 255 ;; esac
 HOME="$BOX" bash -c "$2"
 EOF
 # docker compose --project-directory {DIR} exec -T postgres {COMMAND...}
@@ -134,29 +141,51 @@ says 'could not log in'
 echo 0 > "$LAB/login"
 echo yes > "$LAB/cut"
 run "a run that is interrupted" right 999999 1
-says 'nothing about the backup'
-echo hang > "$LAB/cut"
-case_name="the terminal is closed in the middle"; : > "$LAB/ssh-commands"; : > "$LAB/ssh-closed"; : > "$LAB/out"
-# A terminal of its own, whose other end goes away once the load has started.
-PATH="$BIN:$PATH" HOME="$LAB/home" TMPDIR="$LAB/tmp" python3 - "$SCRIPT" "$LAB/ssh-commands" <<'EOF' || fail "the run did not start or did not end"
-import os, pty, sys, time
-script, log = sys.argv[1:]
-pid, terminal = pty.fork()
-if pid == 0:
-    os.execv(script, [script, "rehearse"])
-os.write(terminal, b"\n")
+says 'interrupted before it finished'
+# A window of its own with an interactive shell, as a person has it, closed while the
+# script works at that point. The window sends its signal more than once.
+closed_window() {
+  case_name="the window with $1 is closed during the $2"
+  echo "hang-$2" > "$LAB/cut"; : > "$LAB/ssh-commands"; : > "$LAB/ssh-closed"; : > "$LAB/out"
+  rm -f "$LAB/hanging" "$LAB/pid"
+  PATH="$BIN:$PATH" HOME="$LAB/home" TMPDIR="$LAB/tmp" python3 - "$1" "$SCRIPT" "$LAB" <<'EOF' || fail "the run did not start or did not end"
+import os, pty, select, sys, time
+shell, script, lab = sys.argv[1:]
 until = time.time() + 40
-while "gunzip" not in open(log).read():
-    if time.time() > until: sys.exit(1)
-    time.sleep(0.2)
-os.close(terminal)
-while time.time() < until:
-    if os.waitpid(pid, os.WNOHANG)[0]: sys.exit(0)
-    time.sleep(0.2)
-sys.exit(1)
+seen, window = b"", None
+def drain():
+    """Reads what the window shows, because zsh waits until somebody has."""
+    global seen
+    if window is None: time.sleep(0.1)
+    elif select.select([window], [], [], 0.1)[0]: seen += os.read(window, 4096)
+def wait(done):
+    while not done():
+        if time.time() > until: sys.exit(1)
+        drain()
+def gone():
+    try: os.kill(int(open(lab + "/pid").read()), 0)
+    except ProcessLookupError: return True
+pid, window = pty.fork()
+if pid == 0:
+    os.environ["PS1"] = "ready>"
+    os.execvp(shell, [shell, "-f", "-i"] if shell == "zsh" else [shell, "--norc", "-i"])
+wait(lambda: b"ready>" in seen)
+os.write(window, f"bash -c 'echo $$ > {lab}/pid; exec {script} rehearse'\n".encode())
+wait(lambda: b"Press Enter" in seen)
+os.write(window, b"\n")
+wait(lambda: os.path.exists(lab + "/hanging"))
+os.close(window)
+window = None
+wait(gone)
 EOF
-[ "$(databases)" = 0 ] || fail "the scratch database stayed"
-after
+  [ "$(databases)" = 0 ] || fail "the scratch database stayed"
+  after
+  echo no > "$LAB/cut"
+}
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null || continue
+  for point in login load counts; do closed_window "$shell" "$point"; done
+done
 echo no > "$LAB/cut"
 run "another key is refused" wrong 999999 1
 says 'does not fit the box'

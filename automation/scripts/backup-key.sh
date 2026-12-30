@@ -45,8 +45,12 @@ esac
 command -v age-keygen >/dev/null || stop "age is missing. On macOS: brew install age"
 
 umask 077
-WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/ose-key.XXXXXX")
+# The cleanup runs to its end whatever fails in it. A closed window sends its signal
+# more than once and takes the output with it, so the first one silences both.
+trap 'set +e; trap "" INT TERM HUP PIPE; rm -rf "$WORK"' EXIT
+trap 'trap "" INT TERM HUP; stop "interrupted before it finished"' INT TERM
+trap 'trap "" INT TERM HUP; exec > /dev/null 2>&1; exit 1' HUP
 
 # An editor and not the clipboard: copying the command that starts this script
 # replaces a key copied before it, and nobody sees that happen.
@@ -109,7 +113,7 @@ connect() {
 }
 disconnect() { ssh -o ControlPath="$WORK/ssh" -O exit "debian@$HOST" 2>/dev/null || true; }
 # sql <database> <query>: the query goes in on stdin, so nothing has to survive two shells.
-sql() { printf '%s\n' "$2" | on_box "$COMPOSE psql -U n8n -d $1 -v ON_ERROR_STOP=1 -qtA"; }
+sql() { on_box "$COMPOSE psql -U n8n -d $1 -v ON_ERROR_STOP=1 -qtA" <<< "$2"; }
 drop_scratch() { sql postgres "DROP DATABASE IF EXISTS $SCRATCH WITH (FORCE)" 2>/dev/null; }
 # Counts only: no address and no answer leaves the box.
 counts() {
@@ -121,7 +125,7 @@ counts() {
 
 if [ "$command" = rehearse ]; then
   read_vault_key
-  trap 'disconnect; rm -rf "$WORK"' EXIT
+  trap 'set +e; trap "" INT TERM HUP PIPE; disconnect; rm -rf "$WORK"' EXIT
   connect || stop "could not log in to $HOST. Nothing was changed"
   public=$(box_public) || stop "could not read the key's public half from the box"
   [ "$public" = "$VAULT_PUBLIC" ] || stop "the vault's key does not fit the box. Run: $SELF check"
@@ -141,11 +145,7 @@ if [ "$command" = rehearse ]; then
   [ "$free" -ge "$need" ] || stop "the rehearsal needs $need MiB free on the box, and only $free MiB is. Nothing was changed"
 
   echo "Restoring $dump ($mib MiB, $hours hours old) into the scratch database $SCRATCH. This can take several minutes."
-  # The cleanup runs to its end whatever fails in it. A closed terminal takes the output
-  # with it, and text that cannot be written would end up in the next command's input.
-  trap 'set +e; trap "" INT TERM HUP; drop_scratch || echo "The scratch database may still be on the box. Run this again to remove it." >&2; disconnect; rm -rf "$WORK"' EXIT
-  trap 'stop "interrupted, so this says nothing about the backup"' INT TERM
-  trap 'exec > /dev/null 2>&1; exit 1' HUP
+  trap 'set +e; trap "" INT TERM HUP PIPE; drop_scratch || echo "The scratch database may still be on the box. Run this again to remove it." >&2; disconnect; rm -rf "$WORK"' EXIT
   drop_scratch || stop "could not clear the scratch database"
   sql postgres "CREATE DATABASE $SCRATCH OWNER n8n" || stop "could not create the scratch database"
   # A Postgres error can quote the row it failed on, on the screen and in its own log. So
@@ -172,7 +172,7 @@ if [ "$command" = rehearse ]; then
   # A backup is at most two days old here, and rows are added, hardly ever removed.
   [ $(( r_rows * 10 + 50 )) -ge $(( l_rows * 9 )) ] || stop "too many of the live applications are not in the backup"
   drop_scratch || stop "the backup restores, but the scratch database is still on the box. Run this again to remove it"
-  trap 'disconnect; rm -rf "$WORK"' EXIT
+  trap 'set +e; trap "" INT TERM HUP PIPE; disconnect; rm -rf "$WORK"' EXIT
   echo "OK: $dump restores. The scratch database is gone again."
   exit 0
 fi
