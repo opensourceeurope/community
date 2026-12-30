@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Checks or replaces the key that opens the backups. Run it on your own machine:
+# Checks or replaces the key that opens the backups, or rehearses a restore. Run it on your own machine:
 # it logs into the box over SSH, and it asks for the key out of the vault.
 #
 #   automation/scripts/backup-key.sh check            does the vault's key fit the box?
 #   automation/scripts/backup-key.sh check {FILE}     and does it open this backup?
+#   automation/scripts/backup-key.sh rehearse         does the box's newest backup really restore?
 #   automation/scripts/backup-key.sh replace          make a new key pair and switch the box to it
 #   automation/scripts/backup-key.sh --host {ADMIN_HOSTNAME} check
 #
@@ -12,6 +13,11 @@
 # wrong one looks fine until the day a restore is needed, so `replace` reads the
 # key back from the vault before it touches the box. Its own copy of the key stays on
 # this machine until a later `check` read the vault again. It never prints a key.
+#
+# `rehearse` loads the backup into a scratch database next to the live one, compares
+# the two, and drops the scratch one. The backup passes through this machine to be
+# decrypted, because the key must not reach the box, and nothing readable is written
+# here. It never touches the live database, beyond counting in it.
 set -euo pipefail
 
 # COPYING: OSE's box. A copy of this setup passes its own with --host.
@@ -24,7 +30,7 @@ ENV_FILE='~/.config/ose-backup/backup.env'
 
 SELF="$0"
 stop() { echo "STOP: $1" >&2; exit 1; }
-usage() { sed -n '2,8s/^# \{0,1\}//p' "$0"; }
+usage() { sed -n '2,9s/^# \{0,1\}//p' "$0"; }
 
 if [ "${1:-}" = "--host" ]; then HOST="${2:-}"; shift $(( $# > 1 ? 2 : 1 )); fi
 case "$HOST" in "" | -*) echo "--host needs a hostname" >&2; exit 2 ;; esac
@@ -32,7 +38,7 @@ case "$HOST" in "" | -*) echo "--host needs a hostname" >&2; exit 2 ;; esac
 SELF="$SELF --host $HOST"
 command="${1:-}"
 case "$command" in
-  check | replace) ;;
+  check | rehearse | replace) ;;
   -h | --help) usage; exit 0 ;;
   *) usage >&2; exit 2 ;;
 esac
@@ -84,6 +90,66 @@ if [ "$command" = check ]; then
     rm -f "$NEW_KEY"
     echo "The vault holds it, so the copy in $NEW_KEY is deleted."
   fi
+  exit 0
+fi
+
+# --- rehearse ---------------------------------------------------------------
+SCRATCH=ose_restore_check
+COMPOSE='docker compose --project-directory ~/community/automation/infra exec -T postgres'
+# on_box <command>: bash with pipefail, so no stage can fail unseen.
+on_box() {
+  # shellcheck disable=SC2029
+  ssh "debian@$HOST" "set -euo pipefail; $1"
+}
+# sql <database> <query>: the query goes in on stdin, so nothing has to survive two shells.
+sql() { printf '%s\n' "$2" | on_box "$COMPOSE psql -U n8n -d $1 -v ON_ERROR_STOP=1 -qtA"; }
+drop_scratch() { sql postgres "DROP DATABASE IF EXISTS $SCRATCH WITH (FORCE)" 2>/dev/null; }
+# Counts only: no address and no answer leaves the box.
+counts() {
+  local table
+  table=$(sql "$1" "SELECT 'data_table_user_' || id FROM data_table WHERE name = 'ose_applications'") || return 1
+  case "$table" in data_table_user_*[!0-9A-Za-z_]* | '') return 1 ;; data_table_user_?*) ;; *) return 1 ;; esac
+  sql "$1" "SELECT (SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema()), (SELECT count(*) FROM workflow_entity), (SELECT count(*) FROM credentials_entity), (SELECT count(*) FROM \"$table\")"
+}
+
+if [ "$command" = rehearse ]; then
+  read_vault_key
+  public=$(box_public) || stop "could not read the key's public half from the box"
+  [ "$public" = "$VAULT_PUBLIC" ] || stop "the vault's key does not fit the box. Run: $SELF check"
+  # The restored copy shares the disk with the live database, so it may not fill it.
+  # shellcheck disable=SC2016
+  found=$(on_box 'dump=; for f in ~/backups/n8n-*.sql.gz.age; do [ -f "$f" ] || continue; if [ -z "$dump" ] || [ "$f" -nt "$dump" ]; then dump=$f; fi; done; [ -n "$dump" ] || exit 0
+    echo "${dump##*/} $(( $(stat -c %s "$dump" 2>/dev/null || stat -f %z "$dump") / 1048576 )) $(df -Pm ~/backups | tail -n 1 | tr -s " " | cut -d " " -f 4)"') || stop "could not list the backups on the box"
+  read -r dump mib free <<< "$found" || true
+  case "$dump" in n8n-*.sql.gz.age) ;; *) stop "the box has no encrypted backup. Take one first" ;; esac
+  case "$dump" in *[!0-9A-Za-z.-]*) stop "unexpected backup name" ;; esac
+  live_mib=$(sql postgres "SELECT pg_database_size('n8n') / 1048576") || stop "could not read the size of the live database"
+  case "$live_mib:$free" in *[!0-9:]* | :* | *:) stop "could not read the sizes on the box" ;; esac
+  need=$(( live_mib * 3 / 2 + 2048 ))
+  [ "$free" -ge "$need" ] || stop "the rehearsal needs $need MiB free on the box, and only $free MiB is. Nothing was changed"
+
+  echo "Restoring $dump ($mib MiB) into the scratch database $SCRATCH. This can take several minutes."
+  trap 'drop_scratch || echo "The scratch database may still be on the box. Run this again to remove it." >&2; rm -rf "$WORK"' EXIT
+  drop_scratch || stop "could not clear the scratch database"
+  sql postgres "CREATE DATABASE $SCRATCH OWNER n8n" || stop "could not create the scratch database"
+  # Terse, because a full Postgres error quotes the row it failed on.
+  on_box "cat ~/backups/$dump" | age -d -i "$WORK/key" \
+    | on_box "gunzip | $COMPOSE psql -U n8n -d $SCRATCH -q -v ON_ERROR_STOP=1 -v VERBOSITY=terse > /dev/null" \
+    || stop "$dump did not restore. The live database was not touched"
+  restored=$(counts "$SCRATCH") || stop "$dump loaded, but its tables could not be read"
+  live=$(counts n8n) || stop "could not count in the live database"
+  IFS='|' read -r r_tables r_workflows r_credentials r_rows <<< "$restored"
+  IFS='|' read -r l_tables l_workflows l_credentials l_rows <<< "$live"
+  echo "              restored  live"
+  printf '%-13s %8s  %s\n' tables "$r_tables" "$l_tables" workflows "$r_workflows" "$l_workflows" \
+    credentials "$r_credentials" "$l_credentials" applications "$r_rows" "$l_rows"
+  for n in "$r_tables" "$r_workflows" "$r_credentials" "$r_rows"; do
+    [ "${n:-0}" -gt 0 ] || stop "the restored database is missing something"
+  done
+  [ "$r_tables" = "$l_tables" ] || stop "the number of tables differs. That is expected only if n8n was upgraded after this backup"
+  drop_scratch || stop "the backup restores, but the scratch database is still on the box. Run this again to remove it"
+  trap 'rm -rf "$WORK"' EXIT
+  echo "OK: $dump restores. The scratch database is gone again."
   exit 0
 fi
 
