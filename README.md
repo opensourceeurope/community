@@ -148,6 +148,14 @@ channel.
 [`automation/`](automation/) holds the workflows that run this, the email
 templates they send, and the operator runbook.
 
+## How payments are checked
+
+A person checks the receipts and invoices of an expense before OSE pays it. An AI model on a
+temporary server that OSE controls reads the documents first and points out what differs or
+is missing. It decides nothing.
+[How OSE uses AI to check invoices and receipts](automation/docs/payment-check.md) explains
+what it reads, what happens to a document, and which risk remains.
+
 ## License
 
 This repository carries two licenses:

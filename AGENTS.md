@@ -140,6 +140,31 @@ The following rules are specific to OSE and add to that skill:
   button is the one email apply 6 sends itself: the text a person in
   `SLACK_DECIDERS` wrote and confirmed, checked against the list again on Send,
   under `DRY_RUN` like every applicant email. It decides nothing.
+- A payment check never pays and never decides. Fixed rules in `payments 4`
+  compare the expense with what the model read, and a missing or unread part is
+  never `ok`. No text from a document goes into a finding, a draft, Slack, or
+  `ose_payment_checks`, only amounts, dates, currencies, and missing parts.
+  apply 6 answers the buttons for people in `SLACK_DECIDERS`, checked on the click
+  and on submit. Request changes marks the expense Incomplete with the text the
+  person sent, and Accept posts a comment only when they wrote one. These are the
+  only writes, through the `oc-expenses` credential. Its owner is the author the
+  submitter sees. Never add a call that pays, approves, or rejects an expense.
+  The payments workflows save no execution data, because a run holds what was
+  read on documents. n8n still keeps such a run until its next clean-up, which
+  `EXECUTIONS_DATA_PRUNE_HARD_DELETE_INTERVAL` sets to one minute.
+- A payment document never passes through n8n. `payments 3` hands the temporary
+  GPU server a link that Open Collective signs for a limited time, and the server
+  fetches the file into memory. n8n never sends the `oc-expenses` token along.
+  The server has no open port and no login. It calls `payments 3`, which checks
+  the key made for that server, its id at Scaleway, and its address before
+  anything else. The files it runs are in `automation/gpu-reader/`, and
+  `embed-gpu-reader.py` copies them into `payments 2`. Each document is opened
+  in a container without a network. A change there needs a run on made-up
+  documents on a real GPU server before a real document is read. `payments 2`
+  spends money once it is active: a higher price, a longer life, more starts a
+  day, or another GPU or zone needs a yes to its price.
+  `automation/docs/payment-check.md` tells submitters and reviewers how the AI is
+  used and what is kept. Update it in the same pull request as any change to that.
 - What apply 6 saves on Open Collective, the applicant can read. The decision
   call stores the applicant's own form answers, contact details, and admin
   details in the application's `customData`, as one text value under
@@ -201,7 +226,8 @@ The following rules are specific to OSE and add to that skill:
   `yes`, and `true ` with a trailing space all suppress. Going live is
   deliberately writing `DRY_RUN=false`. Copy this pattern, inversion included,
   for every new email send. Slack is internal, carries no applicant address, and
-  always posts to `SLACK_CHANNEL`, in a dry run too.
+  always posts to `SLACK_CHANNEL`, in a dry run too. The payment checks post to
+  `SLACK_PAYMENTS_CHANNEL` instead, also in a dry run.
 - Applicant text is data, not Slack markup. Slack reads `<...>` as control
   sequences, so `<!channel>` or
   `<https://evil.example|opencollective.com/theirs>` becomes a mention or masked

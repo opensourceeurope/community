@@ -112,7 +112,7 @@ The following table lists the infra variables:
 
 | Variable | What it is |
 |---|---|
-| `N8N_HOST` | The admin hostname, `automation.opensourceeurope.org`: where Open Collective and Slack call. Caddy serves it as a TLS site, and it serves no editor. |
+| `N8N_HOST` | The admin hostname, `automation.opensourceeurope.org`: where Open Collective, Slack, and the payment check's GPU server call. Caddy serves it as a TLS site, and it serves no editor. |
 | `APPLY_HOST` | The applicant hostname, `apply.opensourceeurope.org`, whose bare URL is the application form. n8n builds `WEBHOOK_URL` from it. See [Two hostnames](#two-hostnames). |
 | `ROOT_REDIRECT_HOST` | Optional. The bare domain Caddy redirects to `https://www.opensourceeurope.org`, `opensourceeurope.org` when unset. A copy of this setup sets its own. |
 | `OC_WEBHOOK_KEY` | The key in Open Collective's webhook URL, from `openssl rand -hex 32`. Only Caddy gets it. See [The webhook key](#the-webhook-key). |
@@ -129,7 +129,7 @@ one n8n container serves both. The following table lists who uses each one:
 | Name | Who sees it | What it serves |
 |---|---|---|
 | `apply.opensourceeurope.org` | applicants | the Open Source Europe (OSE) application form, at the bare URL, and nothing else |
-| `automation.opensourceeurope.org` | Open Collective and Slack | the two webhooks they call, and nothing else |
+| `automation.opensourceeurope.org` | Open Collective, Slack, and the payment check's GPU server | the webhooks they call, and nothing else |
 
 The box also answers the organization's bare domain, `ROOT_REDIRECT_HOST`,
 with a permanent redirect to `https://www.opensourceeurope.org` and the same
@@ -169,14 +169,14 @@ raw one. Without that row, `/webhook-test/x/../../form/x` would pass the
 `/form/*` rule and still reach n8n's test-webhook router. No real link or API
 call needs such a path.
 
-Both webhooks take at most 128 KB, and the form at most 1 MB. n8n stores the body
+Each webhook takes at most 128 KB, and the form at most 1 MB. n8n stores the body
 of each call that reaches it, so the limits slow down anyone who tries to fill the
 disk. They do not stop a determined one: a request that only looks signed by Slack
 still reaches apply 6, which refuses it, and a form submission needs no account.
 
 `automation/test/caddy-routes.sh` runs the real Caddyfile in Docker and checks
 every row of this table. `automation/test/public-webhooks.py` puts a real n8n
-behind it and sends both webhooks forged, stale, oversized and malformed
+behind it and sends Open Collective's and Slack's webhooks forged, stale, oversized and malformed
 requests. CI runs both on each pull request. A path a new n8n version adds is
 closed on both names until someone opens it here.
 
@@ -495,6 +495,8 @@ Set up an account with each of the following services before you start:
 | Open Collective | an admin of the host account, for its API tokens | the n8n credential `oc-host-admin` |
 | Slack | an app with a bot token, invited to the reviewers' channel | the n8n credentials `slack-bot` and `slack-signing-secret`, and `~/.slack-bot-token` on the box |
 | Proton Mail | an SMTP token for the sending address | the n8n credential `smtp-proton` |
+| Open Collective, for the payment check | a separate token of a host admin with the `expenses` scope, pre-authorized for 2FA when that account uses it. It can also approve and pay expenses, because Open Collective has no narrower scope, and its owner shows as the author of comments | the n8n credential `oc-expenses` |
+| Scaleway, for the payment check | an API key of the application `ose-payment-reader-n8n`, which reaches one project and nothing else | the n8n credential `scaleway-gpu` |
 | OpenSanctions | an API key with credits, for screening admins against the sanctions lists | the n8n credential `opensanctions-api` |
 | a shared password vault | the encryption key, the backup decryption key and the bucket key | the vault |
 | an uptime service | an outside check on the applicant hostname | that service's account |
@@ -577,7 +579,7 @@ The script ends with the steps it cannot do for you. Do them in this order:
    ```
 
 5. Create the n8n credentials `oc-host-admin`, `slack-bot`,
-   `slack-signing-secret`, `smtp-proton`, and `opensanctions-api`, as the credential sections later
+   `slack-signing-secret`, `smtp-proton`, `opensanctions-api`, `oc-expenses`, and `scaleway-gpu`, as the credential sections later
    in this README describe. The workflows find them by those names.
 6. Set `AI_API_KEY`, `SLACK_CHANNEL`, `SMTP_FROM`, and `DRY_RUN_RECIPIENT` in
    `.env`, as in
@@ -882,17 +884,20 @@ offers scopes, give it the following scopes and nothing else:
 - `workflow:create`
 - `workflow:update`
 - `dataTable:read`
+- `dataTable:create`
 - `dataTableColumn:create`
 - `execution:list`
 
 `workflow:create` lets the deploy add a
 workflow a merge brings, inactive. `dataTable:read` and
-`dataTableColumn:create` let it add the columns a merge brings, as
+`dataTableColumn:create` let it add the columns a merge brings, and
+`dataTable:create` a table that does not exist yet, as
 [What an infra change does](#what-an-infra-change-does) describes.
 `execution:list` lets the recovery check read whether a run failed, as
 [When it works again](#when-it-works-again) describes. A key
 without `workflow:activate` cannot start a workflow even if something asks it
-to, and a key without `dataTable:create` cannot create a second table.
+to. A key without `dataTable:create` stops every deploy while a documented table
+is missing.
 
 The following commands create the file with mode 600 before the key goes in,
 then check its length rather than its content:
@@ -1151,8 +1156,9 @@ box has local changes. Check them before you go on.
 
 Most variables in `automation/.env.example` are not secrets: `DRY_RUN`,
 `DRY_RUN_RECIPIENT`, the `*_AFTER_MINUTES` timers, `SWEEP_CRON`, `FOLLOWUP_CRON`,
-`FORM_URL_OSE`, `AI_MODEL`, `AI_BASE_URL`, `SMTP_FROM`, `SLACK_CHANNEL`, and
-`SLACK_DECIDERS`. You can set any of them directly over `ssh`. Replace `{VAR}`
+`FORM_URL_OSE`, `AI_MODEL`, `AI_BASE_URL`, `SMTP_FROM`, `SLACK_CHANNEL`,
+`SLACK_DECIDERS`, `SLACK_PAYMENTS_CHANNEL`, `SCALEWAY_GPU_PROJECT_ID`, and
+`SCALEWAY_GPU_SECURITY_GROUP_ID`. You can set any of them directly over `ssh`. Replace `{VAR}`
 with the variable name and `{VALUE}` with the value:
 
 ```bash
@@ -1651,6 +1657,26 @@ Regenerate the signing secret on the app's **Basic Information** page and
 replace **Hmac Secret** in `slack-signing-secret` at once, because every click
 fails between the two. The Open Collective token rotates as in
 [Rotate the Open Collective token](#rotate-the-open-collective-token).
+
+## The payment check credential
+
+`payments 1` reads expenses with the credential `oc-expenses`, `payments 3` gets the links
+to their documents with it, and apply 6 uses it to
+mark an expense Incomplete or to comment on it. It is separate from `oc-host-admin`,
+so the token that can change expenses is used nowhere else.
+
+1. On Open Collective, as a host admin, create a personal token with the `expenses`
+   scope. The account that owns it is the author the submitter sees.
+2. If that account uses two-factor authentication, pre-authorize the token for it.
+   Open Collective otherwise refuses Request changes, and the Slack thread says so.
+3. In n8n, create a **Header Auth** credential named exactly `oc-expenses`, with the
+   header name `Personal-Token` and the token as its value. Under **Allowed HTTP Request
+   Domains**, allow only `api.opencollective.com` and `opencollective.com`, because this
+   token can also approve and pay expenses.
+
+`payments 2` and `payments 3` also need the credential `scaleway-gpu` and two ids in `.env`.
+[`tofu/payment-reader/`](tofu/payment-reader/README.md) creates the project they belong to
+and says where each goes.
 
 ## The OpenSanctions credential
 

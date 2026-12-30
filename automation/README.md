@@ -67,6 +67,11 @@ personal details. A name, a phone number, or a street address written into a
 free text answer still reaches the model. Anyone assessing what this pipeline
 discloses should read that sentence as the real boundary.
 
+The payment check uses a different model, on a temporary server of OSE's own. It reads
+receipts and invoices, and a person still decides on every payment.
+[How OSE uses AI to check invoices and receipts](docs/payment-check.md) says what it reads,
+what happens to a document, and which risk remains.
+
 ## Running it
 
 The deployment lives on one Scaleway instance: n8n on Postgres behind Caddy.
@@ -147,7 +152,11 @@ The following table lists each workflow:
 | `apply 3b — sanctions screening` | `sanctions-screening.json` | Every ten minutes | Screens the admins of every application that shows the Approve button against the sanctions lists, through OpenSanctions. It starts once apply 3 has found a legal name for every admin, since Approve waits for that anyway, and on an escalated application, which apply 3 does not check, without waiting. It reads each admin and their legal name on Open Collective at most every `SANCTIONS_CHECK_MINUTES`, and sends OpenSanctions each admin's legal name, nothing else, only when an admin or a name changed since the last screen. It sends no country, because the applicant picks it and a different one lowers the score of a real match. It records `clear`, `possible_match`, `missing_name`, or `failed` on the row and replies in the thread when that changes, except for `missing_name` on an application waiting for a decision, which apply 3's legal name replies already cover. A possible match names the admin by public name and the listed entry with its link, never the legal name, and carries a Not the same person button. A refused key or empty credit balance fails the run, so the failure alert fires. Nothing here decides, rejects, or emails anyone. |
 | `apply 4 — application form` | `form-ose.json` | `/form/apply-ose` | The step 2 form. Page 1 checks the state table and asks what the applicant is. The answer sets whether page 2 asks about a repository or about a community. Page 1 also tells the applicant what is automated, and where a Mistral model on Scaleway reads the application and what it writes. It says that a person makes every decision. It says that the answers are kept on the Open Collective application, where only OSE's admins and the Collective's own admins can read them. It links to this code and the AI policy. Page 3 asks whether the project is already a legal entity. The answer sets whether page 4 opens by asking what kind and where. After page 4, a page built from the Collective's admin list asks whether every admin is at least 18 and where each one lives. Page 5 also asks, optionally, for a second admin's name and email. Page 6 shows the whole application back for correction and ends with an optional question about the form itself. Answers persist after every page, and a submission puts them in the application's Slack thread. |
 | `apply 5 — application summary` | `summary.json` | A direct call from apply 4, and `SUMMARY_CRON` as the catch-up | Reads a submitted form and the project's README. It then posts a verdict, a confidence, a one-paragraph description, and a marked list of what it found unclear or could not check into the thread. It is advisory, like the review, and it recommends no decision. The list states open points rather than questions, because the reviewer chooses which answers to follow up. It also posts a payout country check, described in "Payout countries". |
-| `apply 6 — decision from Slack: approve, reject or ask the applicant from its thread` | `decide-from-slack.json` | `POST /webhook/slack-interactions`, Slack's interactivity requests | Answers the Approve and Reject buttons in the thread. apply 4 posts them when the form arrives, and apply 3 posts them with an escalation. Every request must carry Slack's signature, made less than five minutes ago, and come from a Slack user listed in `SLACK_DECIDERS`. Approve is refused until every admin has a legal name on Open Collective and every admin is screened against the sanctions lists, with no match or with each possible match marked as not the same person. apply 3 checks the legal names and apply 3b screens, and each records its answer on the row. When the row does not say complete and Approve is not an override, a click by a person in `SLACK_DECIDERS` asks Open Collective at once, so a name added since apply 3's last check opens Approve without waiting, and Confirm asks again. After apply 3's final call, or on an escalated application, the legal name check alone lets Approve through as an override. The sanctions screen has no override, and it needs every legal name, so in practice Approve waits for all of them. The click reads the screen from the row, and Confirm screens the admins once more, on the admins Open Collective lists at that moment, before deciding. When that finds a match the thread has not seen, Confirm has apply 3b screen again, so the match reaches the thread with its Not the same person button. Not the same person, on a possible match reply, opens a dialog listing the open matches with a required reason. Mark checks `SLACK_DECIDERS` again, refuses when the row was screened again since the dialog opened, records the clearance in `sanctions_clearances`, and says who marked what and why in the thread. A click opens a dialog with the closing email prefilled from the template and a field for a private note. A view then shows both for confirmation. Confirm claims the row and saves the edited email on it. It asks Open Collective to approve or reject, with no message of its own. It saves the applicant's form answers on the application as `customData`, one readable text under `applicationForm`. It posts the note as a comment only host admins see, and replies in the thread. The Collective's admins can read `customData`, so it holds only what the applicant wrote, never the AI review or a reviewer's words. apply 6 sends no decision email and records no decision. apply 1a or 1b does both, as for a decision made on Open Collective, and uses the edited email instead of the template. Approve's email starts from `decision-approved-payout-problem` when the payout check found a country where OSE may not be able to pay, as apply 1a and 1b do for a dashboard decision. Ask the applicant opens a dialog with an editable subject and email, from `question-payout-problem` when the payout check found such a country and from `question` otherwise, whose placeholder must be replaced. It works at any stage and decides nothing. A view shows the email for confirmation, and Send checks `SLACK_DECIDERS` again, sends the email under `DRY_RUN` like every applicant email, records `last_question_at` and `last_question_by` on the row once it was sent, and replies in the thread with what was sent. |
+| `apply 6 — decision from Slack: approve, reject or ask the applicant from its thread` | `decide-from-slack.json` | `POST /webhook/slack-interactions`, Slack's interactivity requests | Answers the Approve and Reject buttons in the thread. apply 4 posts them when the form arrives, and apply 3 posts them with an escalation. Every request must carry Slack's signature, made less than five minutes ago, and come from a Slack user listed in `SLACK_DECIDERS`. Approve is refused until every admin has a legal name on Open Collective and every admin is screened against the sanctions lists, with no match or with each possible match marked as not the same person. apply 3 checks the legal names and apply 3b screens, and each records its answer on the row. When the row does not say complete and Approve is not an override, a click by a person in `SLACK_DECIDERS` asks Open Collective at once, so a name added since apply 3's last check opens Approve without waiting, and Confirm asks again. After apply 3's final call, or on an escalated application, the legal name check alone lets Approve through as an override. The sanctions screen has no override, and it needs every legal name, so in practice Approve waits for all of them. The click reads the screen from the row, and Confirm screens the admins once more, on the admins Open Collective lists at that moment, before deciding. When that finds a match the thread has not seen, Confirm has apply 3b screen again, so the match reaches the thread with its Not the same person button. Not the same person, on a possible match reply, opens a dialog listing the open matches with a required reason. Mark checks `SLACK_DECIDERS` again, refuses when the row was screened again since the dialog opened, records the clearance in `sanctions_clearances`, and says who marked what and why in the thread. A click opens a dialog with the closing email prefilled from the template and a field for a private note. A view then shows both for confirmation. Confirm claims the row and saves the edited email on it. It asks Open Collective to approve or reject, with no message of its own. It saves the applicant's form answers on the application as `customData`, one readable text under `applicationForm`. It posts the note as a comment only host admins see, and replies in the thread. The Collective's admins can read `customData`, so it holds only what the applicant wrote, never the AI review or a reviewer's words. apply 6 sends no decision email and records no decision. apply 1a or 1b does both, as for a decision made on Open Collective, and uses the edited email instead of the template. Approve's email starts from `decision-approved-payout-problem` when the payout check found a country where OSE may not be able to pay, as apply 1a and 1b do for a dashboard decision. Ask the applicant opens a dialog with an editable subject and email, from `question-payout-problem` when the payout check found such a country and from `question` otherwise, whose placeholder must be replaced. It works at any stage and decides nothing. A view shows the email for confirmation, and Send checks `SLACK_DECIDERS` again, sends the email under `DRY_RUN` like every applicant email, records `last_question_at` and `last_question_by` on the row once it was sent, and replies in the thread with what was sent. It also answers Accept and Request changes on a payment check. Request changes opens the drafted text for editing, then marks the expense Incomplete on Open Collective with that text as a comment. Accept records the decision, with an optional comment. Neither pays. |
+| `payments 1 — fetch` | `payments-fetch.json` | Called by `payments 2` and `payments 3` | Reads the expenses ready to pay on Open Collective, with the credential `oc-expenses`, whose token needs the `expenses` scope, and leaves out those already in `ose_payment_checks`. It writes nothing there. |
+| `payments 2 — GPU server` | `payments-gpu-server.json` | Every 10 minutes | On working days between 06:00 and 10:00, while an expense waits for its check, creates one temporary GPU server at Scaleway that reads documents with an open model. It takes a GPU only when one is in stock and below the highest price set in `Choose a GPU`, and otherwise asks again on the next run. From 10:00, once no server runs, it hands what is still unchecked to `payments 4` as not checked. At any hour it deletes a server that failed or is older than an hour, and a disk left behind. The server gets the files in [`gpu-reader/`](gpu-reader/), which the workflow carries as a copy. |
+| `payments 3 — readings` | `payments-readings.json` | `POST /webhook/payments-reader`, the GPU server's calls | Answers only the server `payments 2` created: the key made for it, its id at Scaleway, and its address must all match. Each call brings what was read on the last documents, which goes to `payments 4`, and gets links to the next ones, which run out after a while. The documents themselves never pass through n8n. When the server says it is done, the workflow deletes it. Scaleway keeps its disk, which the next run of `payments 2` deletes. |
+| `payments 4 — report` | `payments-report.json` | Called by another workflow | Compares what was read on each document with the expense and with OSE's rules for receipts and invoices, and posts the result to `SLACK_PAYMENTS_CHANNEL`, with links to the expense and its documents. Every message carries the Accept and Request changes buttons, which apply 6 answers. It keeps a row for each message in `ose_payment_checks`. The workflow drafts the text for Request changes from fixed rules, not with a model. It is advisory: a person decides on every payment, on Open Collective. n8n saves no data of its runs. |
 | `ops — alert Slack when any apply workflow fails` | `ops-alert-on-failure.json` | An unhandled error in any other workflow, through its `Error Workflow` setting | Posts the workflow that failed, the node that threw, and the error text to `SLACK_CHANNEL`, with the workflow's id and the execution's id. It posts no link, because the editor is private. It sits outside the pipeline, so it holds no application state. |
 | `ops — weekly digest of open applications in Slack` | `ops-weekly-digest.json` | `DIGEST_CRON`, Mondays, Wednesdays, and Fridays at 09:00 | Posts one message to `SLACK_CHANNEL` listing every application not yet approved, rejected, or resigned. The list is grouped by who has the next move: OSE, the applicant, or the pipeline itself. A submitted application whose admins still lack a legal name has its own group until the final call, with how many are missing and the last reminder. Each line says how long the application has waited and links to its thread. A line for an application that has waited on OSE longer than `DIGEST_STALE_DAYS` is marked, and so is one waiting on a possible sanctions match nobody marked or on a sanctions screen that keeps failing. When nothing is open, it posts nothing. It reads the table and changes nothing. |
 
@@ -489,7 +498,7 @@ python3 automation/test/slack-decision.py
 It needs Docker. CI runs it after the admin nodes test.
 
 [`test/public-webhooks.py`](test/public-webhooks.py) sends real, forged, stale,
-oversized and malformed requests at the two public webhooks, through the real
+oversized and malformed requests at Open Collective's and Slack's webhooks, through the real
 Caddy into a real n8n. It fails when a request without the key or a valid
 signature gets an answer, when a malformed one fails a run, which would post an
 alert to Slack, or when the form's second page is linked away from the applicant
@@ -517,6 +526,41 @@ python3 automation/test/sanctions-screening.py
 ```
 
 It needs Docker. CI runs it after the Slack decision path test.
+
+## Testing the payment check
+
+[`test/payment-check.mjs`](test/payment-check.mjs) runs the Code nodes of the
+payments workflows on made-up expenses. It checks the rules, the Slack links, and
+that no text from a document reaches Slack:
+
+```bash
+node automation/test/payment-check.mjs
+```
+
+[`test/payment-decision.py`](test/payment-decision.py) runs apply 6's Accept and
+Request changes nodes inside the n8n image production runs, with stand-ins for
+Slack, Open Collective, and the data table. It needs Docker:
+
+```bash
+python3 automation/test/payment-decision.py
+```
+
+[`test/payment-reader.py`](test/payment-reader.py) runs a whole morning in the same image,
+from no server to a deleted one, with one local program in place of Scaleway, Open
+Collective, and Slack. It also checks that n8n keeps nothing of the runs.
+[`test/read-one.py`](test/read-one.py) opens real PDF, photo, and HEIC files in the
+container the GPU server uses. Both need Docker:
+
+```bash
+python3 automation/test/payment-reader.py
+python3 automation/test/read-one.py
+```
+
+After a change in [`gpu-reader/`](gpu-reader/), copy the files into `payments 2`:
+
+```bash
+python3 automation/scripts/embed-gpu-reader.py
+```
 
 ## Testing the README fetch
 
@@ -657,7 +701,9 @@ mailing real applicants. Going live is the deliberate act of writing
 Slack is not redirected. Its messages are internal, and they carry no applicant
 address. A rehearsal is only worth watching if its thread is the thread a
 reviewer would really see. Slack messages therefore post to `SLACK_CHANNEL` in a dry
-run as well.
+run as well, and payment checks to `SLACK_PAYMENTS_CHANNEL`. `DRY_RUN` does not hold back Request
+changes on a payment check: it changes the real expense, and Open Collective emails the
+submitter.
 
 `DRY_RUN` is not a control on state. A test run still advances real rows, so
 an application marked `form_invited` during a test never receives a real

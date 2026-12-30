@@ -35,6 +35,20 @@ jobs:
       - name: Run the Slack decision path in n8n
         run: python3 automation/test/slack-decision.py
 
+      # Runs the Accept and Request changes path of a payment check, so a decision that
+      # reaches Open Collective without its claim, or a refusal recorded as done, fails here.
+      - name: Run the payment decision path in n8n
+        run: python3 automation/test/payment-decision.py
+
+      # Runs a whole morning of the payment check with stand-ins for Scaleway, Open
+      # Collective and Slack, so a server left running, a link given to a stranger, or a
+      # reading n8n keeps fails here.
+      - name: Run the payment reader in n8n
+        run: python3 automation/test/payment-reader.py
+
+      - name: Open real files as the GPU server does
+        run: python3 automation/test/read-one.py
+
       # Sends real and hostile requests at the two public webhooks, through the real Caddy
       # into this n8n, so a gap in the key, the signature check or the body limits, or a
       # stranger's request that can fail a run and post an alert, fails here.

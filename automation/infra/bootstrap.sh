@@ -260,7 +260,7 @@ next_steps() {
   2. On your laptop, run automation/scripts/n8n-tunnel.sh --host $N8N_HOST,
      open http://localhost:5678 and create the owner account.
   3. Create an n8n API key with workflow:list, workflow:read, workflow:create, workflow:update,
-     dataTable:read and dataTableColumn:create, into ~/.n8n-api-key, mode 600. Then: bootstrap.sh units
+     dataTable:read, dataTable:create and dataTableColumn:create, into ~/.n8n-api-key, mode 600. Then: bootstrap.sh units
   4. Write the Slack bot token into ~/.slack-bot-token, mode 600, and set
      SLACK_CHANNEL in .env.
   5. Write the backup bucket settings into ~/.config/ose-backup/backup.env, mode 600.

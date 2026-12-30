@@ -197,6 +197,17 @@ def differences(live, wanted):
     return changed, sorted(names)
 
 
+def unpublished(live):
+    """Whether an active workflow runs an older version than the one it shows.
+
+    n8n saves an update before it publishes it. When publishing fails, for example
+    because a credential is missing, the workflow shows the new nodes and runs the old
+    ones, and a comparison of the nodes alone would call it unchanged.
+    """
+    running = live.get("activeVersionId")
+    return bool(live.get("active") and running and running != live.get("versionId"))
+
+
 def hand_off_warnings(exports, live_ids):
     """Execute Workflow nodes whose target id is not on this instance.
 
@@ -329,12 +340,13 @@ def main():
         live = matches[0]
         state = "active" if live.get("active") else "inactive"
         changed, nodes = differences(live, wanted)
-        if not changed:
+        waiting = unpublished(live)
+        if not changed and not waiting:
             print("  unchanged  %s  [%s]" % (label, state))
             counts["unchanged"] += 1
             continue
 
-        detail = ", ".join(changed)
+        detail = ", ".join(changed) or "saved before, but never published"
         if nodes:
             detail += " (%d: %s)" % (len(nodes), ", ".join(nodes))
         if live["name"] != name:
@@ -356,6 +368,11 @@ def main():
             problems.append("%s: the update turned this workflow from %s to %s. Set it "
                             "back in the n8n UI"
                             % (label, state, "active" if after.get("active") else "inactive"))
+            counts["failed"] += 1
+            continue
+        if unpublished(after):
+            problems.append("%s: n8n saved the update but still runs the old version. "
+                            "Publish it in the n8n UI, which says what is missing" % label)
             counts["failed"] += 1
             continue
         counts["changed"] += 1

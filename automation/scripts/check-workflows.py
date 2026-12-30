@@ -41,7 +41,7 @@ CHECKS = """\
    not reach a model, so the summary list is checked for its absence.
 
 5. The data table is referenced the same way everywhere. Every data table node
-   must point at ose_applications in name mode. A half-updated reference fails
+   must point at ose_applications or ose_payment_checks in name mode. A half-updated reference fails
    silently rather than loudly.
 
 6. Every workflow pins its timezone. A workflow with no timezone in its
@@ -130,7 +130,7 @@ CHECKS = """\
    the node joins the sections, so review that by reading the node.
 """
 
-DATA_TABLE = "ose_applications"
+DATA_TABLES = ("ose_applications", "ose_payment_checks")
 DATA_TABLE_MODE = "name"
 CODE_TYPE = "n8n-nodes-base.code"
 EMAIL_TYPE = "n8n-nodes-base.emailSend"
@@ -472,11 +472,11 @@ def check_data_table_reference(workflow, problems):
             continue
         mode = reference.get("mode")
         value = reference.get("value")
-        if mode != DATA_TABLE_MODE or value != DATA_TABLE:
+        if mode != DATA_TABLE_MODE or value not in DATA_TABLES:
             fail(problems, workflow, name,
                  "references the data table as %r in %r mode; every data table "
-                 "node must use %r in %r mode"
-                 % (value, mode, DATA_TABLE, DATA_TABLE_MODE))
+                 "node must use %s in %r mode"
+                 % (value, mode, " or ".join(DATA_TABLES), DATA_TABLE_MODE))
 
 
 # --- check 6 ---------------------------------------------------------------
@@ -674,9 +674,13 @@ def compose_n8n_environment(path):
     return names
 
 
+# Read by a workflow, but documented with the infra variables in automation/infra/README.md.
+INFRA_VARIABLES = {"N8N_HOST"}
+
+
 def documented_variables(path):
     with open(path) as handle:
-        return set(re.findall(r"^([A-Z][A-Z0-9_]*)=", handle.read(), re.M))
+        return set(re.findall(r"^([A-Z][A-Z0-9_]*)=", handle.read(), re.M)) | INFRA_VARIABLES
 
 
 def env_reads(text):

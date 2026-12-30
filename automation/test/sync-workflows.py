@@ -243,6 +243,19 @@ check(case, result.returncode == 1, "exit %d" % result.returncode)
 check(case, "cannot reach" in result.stderr and "Traceback" not in result.stderr,
       "stderr: %s" % result.stderr)
 
+case = "an update n8n saved but did not publish fails every run until it is published"
+stuck = live("apply 1", "id-1")
+stuck.update(versionId="new", activeVersionId="old")
+for _ in range(2):
+    reset(stuck)
+    result = run([workflow("apply 1")])
+    check(case, result.returncode == 1, "exit %d: %s" % (result.returncode, result.stdout))
+    check(case, "still runs the old version" in result.stderr, "stderr: %s" % result.stderr)
+stuck.update(activeVersionId="new")
+reset(stuck)
+result = run([workflow("apply 1")])
+check(case, result.returncode == 0 and Fake.writes == [], "exit %d, sent %s" % (result.returncode, Fake.writes))
+
 server.shutdown()
 for failure in failures:
     print(failure)
