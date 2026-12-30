@@ -1665,7 +1665,7 @@ fails between the two. The Open Collective token rotates as in
 
 `payments 1` reads expenses with the credential `oc-expenses`, `payments 2` asks with it which
 are still approved, `payments 3` gets the links
-to their documents with it, and apply 6 uses it to
+to their documents with it, `payments 4` reads the payee's legal name with it, and apply 6 uses it to
 mark an expense Incomplete or to comment on it. It is separate from `oc-host-admin`,
 so the token that can change expenses is used nowhere else.
 
