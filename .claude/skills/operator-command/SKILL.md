@@ -12,6 +12,7 @@ care from them is a step that fails. Put the care into the command.
 
 1. Look for a script that does it already, and hand over that:
    - the backup key: `automation/scripts/backup-key.sh check` or `replace`
+   - whether a backup really restores: `automation/scripts/backup-key.sh rehearse`
    - the editor or a run: the `n8n-tunnel` skill
    - the webhook key: "The webhook key" in `automation/infra/README.md`
 2. Ask whether a person has to do it at all. What `deploy.sh` can create from git

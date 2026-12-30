@@ -32,6 +32,7 @@ env:
 jobs:
   # Reads outside pages with a browser and a model, so it may only read the repository.
   check:
+    name: payout-sources
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

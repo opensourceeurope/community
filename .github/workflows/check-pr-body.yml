@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   check:
+    name: pr-body
     # Dependabot's body is its release notes, which no setting shortens. Keyed on
     # the author, not the actor, so a person editing its pull request is checked.
     if: github.event.pull_request.user.login != 'dependabot[bot]'

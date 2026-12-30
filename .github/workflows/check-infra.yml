@@ -40,6 +40,9 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq age
           automation/test/backup-key.sh
 
+      - name: a restore rehearsal loads a real dump and leaves the live database alone
+        run: automation/test/restore-rehearsal.sh
+
       - name: check 8 names every variable a workflow reads
         run: automation/test/check-workflows-env.sh
 

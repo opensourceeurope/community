@@ -35,6 +35,11 @@ CC-BY-4.0, except `automation/`, which is MIT-licensed software.
 - Judge what the repository holds from `origin/main`, never from the shared main
   checkout, which can be many commits behind. Fetch before you call a file
   missing or stale.
+- Give every CI job a name no other workflow uses. GitHub requires a check by its
+  job name, and two jobs with one name cannot be told apart. Renaming or removing a
+  required job, or putting a `paths` filter on its workflow, leaves pull requests
+  waiting for a check that never reports, until the branch protection of `main`
+  changes too. Say so in the pull request.
 - Have a fresh agent try to break a change before you call it ready to merge. Give
   it the diff and not your conclusion. The author's own tests share the author's
   blind spots.
@@ -602,7 +607,8 @@ the `new-instance` skill in `.claude/skills/` describes.
   `check-inactive-workflows.py`,
   `check-workflow-recovery.py`, and `sync-workflows.py` stub every external
   command. `automation/test/bootstrap-smoke.sh`, `caddy-routes.sh`,
-  `public-webhooks.py`, `refused-email.py`, and `early-form-start.py` need Docker. CI runs all of them and
+  `public-webhooks.py`, `refused-email.py`, `early-form-start.py`, and
+  `restore-rehearsal.sh` need Docker. CI runs all of them and
   `tofu validate`. Each test fails loudly when a helper dies under `set -e`, because a silent stop reads as a pass.
 - Back up off the box before a manual change to it. A change the deploy does not
   make, such as moving an existing box onto the timer, starts with a fresh dump
