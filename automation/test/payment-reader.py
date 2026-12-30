@@ -59,6 +59,7 @@ class World:
         self.calls, self.stock, self.boots, self.slack_works, self.price = [], "available", True, True, 23500000
         self.slack_refuses, self.slack_tries, self.alerts = None, [], []
         self.before, self.lists, self.names_work = [], [], True
+        self.threads, self.unpayable, self.threads_work = [], set(), True
 
     def answer(self, method, path, headers, body):
         path, _, query = path.partition("?")
@@ -121,8 +122,9 @@ class World:
                 return (202, {"task": {"id": "t"}}) if rest else (204, None)
             return 200, {"server": server}
         if path == "/oc/graphql/v2":
+            ready = [e for e in self.expenses if e["id"] not in self.unpayable]
             return (200, {"data": {"expenses": {"totalCount": len(self.expenses), "nodes": self.expenses},
-                                 "ready": {"totalCount": len(self.expenses), "nodes": self.expenses}}}) \
+                                 "ready": {"totalCount": len(ready), "nodes": ready}}}) \
                 if headers.get("Personal-Token") == "oc-secret" else (401, {})
         if path.startswith("/oc/api/files/"):
             name = path.rsplit("/", 1)[1]
@@ -132,7 +134,7 @@ class World:
         if path == "/checked":
             return 200, {"ids": [row["check_id"] for row in self.checked + self.before]}
         if path == "/rows":
-            return 200, {"rows": [{"checked_at": self.now, **r} for r in self.checked + self.before]}
+            return 200, {"rows": [{"checked_at": self.now, **r} for r in self.checked + [{"verdict": "skipped", **r} for r in self.before]]}
         if path == "/remember":
             row = json.loads(body)
             (self.checked if "verdict" in row else self.before).append(row)
@@ -141,10 +143,13 @@ class World:
             self.alerts.append(json.loads(body)["workflow"]["name"])
             return 200, {}
         if path == "/slack":
-            if "check_id" not in json.loads(body):
-                if self.slack_works:
-                    self.lists.append(json.loads(body)["text"])
-                return (200, {"ok": True}) if self.slack_works else (500, {})
+            message = json.loads(body)
+            if "check_id" not in message:
+                reply = "thread_ts" in message
+                if not self.slack_works or (reply and not self.threads_work):
+                    return 500, {}
+                (self.threads if reply else self.lists).append(message["text"])
+                return 200, {"ok": True, "ts": "9.%d" % len(self.lists)}
             self.slack_tries.append(json.loads(body)["check_id"])
             if path == "/slack" and (not self.slack_works or self.slack_tries[-1].startswith(str(self.slack_refuses))):
                 return 500, {}
@@ -222,7 +227,8 @@ def workflows(outside):
 
 def expense(number, *files, total=1000):
     return {"id": "exp_%d" % number, "legacyId": number, "type": "RECEIPT", "status": "APPROVED", "createdAt": "2026-12-01T00:00:00Z", "onHold": False, "description": "Expense %d" % number,
-            "amountV2": {"valueInCents": total * len(files), "currency": "EUR"}, "account": {"slug": "sample", "name": "Sample"},
+            "amountV2": {"valueInCents": total * len(files), "currency": "EUR"}, "account": {"slug": "sample", "name": "Sample", "stats": {"balance": {"valueInCents": 5, "currency": "EUR"}}},
+            "inAccountCurrency": {"valueInCents": total * len(files), "currency": "EUR"},
             "items": [{"incurredAt": "2026-12-01", "url": "https://opencollective.com/api/files/" + f,
                        "amountV2": {"valueInCents": total, "currency": "EUR"}} for f in files],
             "attachedFiles": [], "invoiceFile": None}
@@ -476,10 +482,21 @@ def story(world, tick, send, base):
     tick("2026-12-29T07:10:00+01:00")
     tick("2026-12-29T07:20:00+01:00")
     check("a disk that could not be named is deleted too", len(unnamed) == 1 and not world.disks, (unnamed, world.disks))
+    # Two from before the start, one of them payable, and two others that cannot be paid yet.
+    world.expenses += [expense(100, "a"), expense(101, "a")]
+    noticed = sum(a.startswith("payments 2") for a in world.alerts)
+    world.unpayable = {"exp_100", "exp_6", "exp_2"}
+    world.threads_work = False
     tick("2026-12-29T07:30:00+01:00")
     said = world.lists[2] if len(world.lists) == 3 else ""
     check("the list is tried again, without what was paid or whose newest message was marked as paid", "*1 new*" in said and "*3 still waiting*" in said
           and said.count("|Open the message>") == 3 and not re.search(r"Expense (3|4|100)\b", said), world.lists[2:])
+    check("it accounts for what it leaves out", "*1* marked as paid here, but still approved" in said
+          and "*Cannot be paid yet: 3* of 7" in said and "status=APPROVED|" in said
+          and "*Not listed above: 3* of 7" in said and "*2* approved before" in said and "*1 of them can be paid now*" in said, said)
+    check("a refused reply raises an alert, and the list is not posted twice", not world.threads and len(world.lists) == 3, world.threads)
+    tick("2026-12-29T07:40:00+01:00")
+    check("not on the next run either", len(world.lists) == 3 and sum(a.startswith("payments 2") for a in world.alerts) > noticed, world.alerts)
 
 
 def leftovers(home):
