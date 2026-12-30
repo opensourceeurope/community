@@ -36,7 +36,8 @@ expense then waits on Open Collective until the submitter updates it.
 2. On working days, when an approved expense waits for its check, OSE's automation creates a new
    server at Scaleway.
 3. The server fetches the document over an encrypted connection and holds it in memory.
-4. The model reads it on that server and returns the fields.
+4. The model reads it on that server and returns the fields. It reads the documents of
+   reimbursements and invoices only, not those of grants.
 5. The server is deleted, and its disk after it.
 
 The document itself never goes to Slack or through OSE's automation tool, n8n. The fields
