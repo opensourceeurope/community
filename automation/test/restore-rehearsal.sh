@@ -26,7 +26,7 @@ cleanup() {
 trap cleanup EXIT
 
 BIN="$LAB/bin"; BOX="$LAB/box"; export LAB BOX PG REAL_DOCKER
-mkdir -p "$BIN" "$LAB/home" "$BOX/.config/ose-backup" "$BOX/backups"
+mkdir -p "$BIN" "$LAB/tmp" "$LAB/home" "$BOX/.config/ose-backup" "$BOX/backups"
 cat > "$BIN/nano" <<'EOF'
 #!/usr/bin/env bash
 for f in "$@"; do :; done
@@ -36,11 +36,11 @@ cat > "$BIN/ssh" <<'EOF'
 #!/usr/bin/env bash
 master=
 while [ "${1#-}" != "$1" ]; do
-  case "$1" in -o) shift 2 ;; -O) exit 0 ;; -fN) shift; master=1 ;; *) echo "unexpected ssh option $1" >&2; exit 9 ;; esac
+  case "$1" in -o) shift 2 ;; -O) echo closed >> "$LAB/ssh-closed"; exit 0 ;; -fN) shift; master=1 ;; *) echo "unexpected ssh option $1" >&2; exit 9 ;; esac
 done
 [ -z "$master" ] || exit "$(cat "$LAB/login")"
 echo "$2" >> "$LAB/ssh-commands"
-[ "$(cat "$LAB/cut")" = no ] || case "$2" in *gunzip*) kill -TERM "$(cat "$LAB/pid")"; sleep 1; exit 255 ;; esac
+[ "$(cat "$LAB/cut")" = no ] || case "$2:$(cat "$LAB/cut")" in *gunzip*:hang) sleep 3; exit 255 ;; *gunzip*) kill -TERM "$(cat "$LAB/pid")"; sleep 1; exit 255 ;; esac
 HOME="$BOX" bash -c "$2"
 EOF
 # docker compose --project-directory {DIR} exec -T postgres {COMMAND...}
@@ -77,7 +77,8 @@ if [ -z "${REHEARSAL_PG:-}" ]; then
     CREATE TABLE \"data_table_user_aB3x\" (id int PRIMARY KEY, contact_email text);
     INSERT INTO data_table VALUES ('aB3x', 'ose_applications'), ('zz', 'other');
     INSERT INTO workflow_entity VALUES ('1'), ('2'); INSERT INTO credentials_entity VALUES ('1');
-    INSERT INTO \"data_table_user_aB3x\" VALUES (1, 'person@example.org'), (2, 'x'), (3, 'y');"
+    INSERT INTO \"data_table_user_aB3x\" SELECT n, 'y' FROM generate_series(3, 30) n;
+    INSERT INTO \"data_table_user_aB3x\" VALUES (1, 'person@example.org'), (2, 'x');"
 fi
 
 age-keygen -o "$LAB/right" 2>/dev/null
@@ -100,12 +101,18 @@ databases() { query postgres "SELECT count(*) FROM pg_database WHERE datname = '
 live() { dump | grep -v -e '^\\restrict' -e '^\\unrestrict' | cksum; }
 before=$(live)
 echo 0 > "$LAB/login"; echo no > "$LAB/cut"
+# Nothing of a run may stay on this machine, and its connection is closed.
+after() {
+  [ -z "$(ls -A "$LAB/tmp")" ] || fail "files stayed on this machine, maybe the key"
+  [ ! -s "$LAB/ssh-commands" ] || [ -s "$LAB/ssh-closed" ] || fail "the connection stayed open"
+}
 # run <name> <what is pasted> <free MiB> <expected exit code>
 run() {
-  case_name="$1"; echo "$2" > "$LAB/paste"; echo "$3" > "$LAB/free"; : > "$LAB/ssh-commands"
-  rc=0; printf '\n' | PATH="$BIN:$PATH" HOME="$LAB/home" bash -c 'echo $$ > "$LAB/pid"; exec "$0" rehearse' "$SCRIPT" > "$LAB/out" 2>&1 || rc=$?
+  case_name="$1"; echo "$2" > "$LAB/paste"; echo "$3" > "$LAB/free"; : > "$LAB/ssh-commands"; : > "$LAB/ssh-closed"
+  rc=0; printf '\n' | PATH="$BIN:$PATH" HOME="$LAB/home" TMPDIR="$LAB/tmp" bash -c 'echo $$ > "$LAB/pid"; exec "$0" rehearse' "$SCRIPT" > "$LAB/out" 2>&1 || rc=$?
   [ "$rc" -eq "$4" ] || fail "exit $rc, not $4"
   [ "$(databases)" = 0 ] || fail "the scratch database stayed"
+  after "$4"
   [ "$(live)" = "$before" ] || fail "the live database changed"
   [ "$(grep -c -e 'AGE-SECRET-KEY-1[0-9A-Z]' "$LAB/ssh-commands" || true)" -eq 0 ] || fail "the key went to the box"
   [ "$(grep -c -e 'AGE-SECRET-KEY-1[0-9A-Z]' -e 'person@example' "$LAB/out" || true)" -eq 0 ] || fail "a key or an address was printed"
@@ -113,7 +120,7 @@ run() {
 
 run "the newest backup restores" right 999999 0
 says "OK: $GOOD restores"
-[ -n "${REHEARSAL_PG:-}" ] || says '^applications  *3  3$'
+[ -n "${REHEARSAL_PG:-}" ] || says '^applications  *30  30$'
 [ -z "${REHEARSAL_PG:-}" ] || cat "$LAB/out"
 query postgres "CREATE DATABASE ose_restore_check OWNER n8n" >/dev/null
 run "a scratch database left by a run that was cut is replaced" right 999999 0
@@ -128,6 +135,28 @@ echo 0 > "$LAB/login"
 echo yes > "$LAB/cut"
 run "a run that is interrupted" right 999999 1
 says 'nothing about the backup'
+echo hang > "$LAB/cut"
+case_name="the terminal is closed in the middle"; : > "$LAB/ssh-commands"; : > "$LAB/ssh-closed"; : > "$LAB/out"
+# A terminal of its own, whose other end goes away once the load has started.
+PATH="$BIN:$PATH" HOME="$LAB/home" TMPDIR="$LAB/tmp" python3 - "$SCRIPT" "$LAB/ssh-commands" <<'EOF' || fail "the run did not start or did not end"
+import os, pty, sys, time
+script, log = sys.argv[1:]
+pid, terminal = pty.fork()
+if pid == 0:
+    os.execv(script, [script, "rehearse"])
+os.write(terminal, b"\n")
+until = time.time() + 40
+while "gunzip" not in open(log).read():
+    if time.time() > until: sys.exit(1)
+    time.sleep(0.2)
+os.close(terminal)
+while time.time() < until:
+    if os.waitpid(pid, os.WNOHANG)[0]: sys.exit(0)
+    time.sleep(0.2)
+sys.exit(1)
+EOF
+[ "$(databases)" = 0 ] || fail "the scratch database stayed"
+after
 echo no > "$LAB/cut"
 run "another key is refused" wrong 999999 1
 says 'does not fit the box'
@@ -143,13 +172,13 @@ if [ -z "${REHEARSAL_PG:-}" ]; then
   says 'did not restore'
   says 'ERROR:  22P02'
   no_rows_in_log
-  grep -v '^2	x$' "$LAB/plain.sql" | seal "${NEW##*/}"
+  grep -v -E '^(2	x|1[0-9]	y)$' "$LAB/plain.sql" | seal "${NEW##*/}"
   run "a backup without some applications" right 999999 1
   says 'are not in the backup'
   sed '/ADD CONSTRAINT/s/.*/ALTER COLUMN id SET NOT NULL;/' "$LAB/plain.sql" | seal "${NEW##*/}"
   run "a backup without the keys" right 999999 1
   says 'keys or indexes differ'
-  grep -v '^[123]	' "$LAB/plain.sql" | seal "${NEW##*/}"
+  grep -v -E '^[0-9]+	(x|y|person.*)$' "$LAB/plain.sql" | seal "${NEW##*/}"
   run "a backup without the applications" right 999999 1
   says 'missing something'
   { cat "$LAB/plain.sql"; echo 'CREATE TABLE public.extra (id int);'; } | seal "${NEW##*/}"

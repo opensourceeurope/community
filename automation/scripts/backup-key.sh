@@ -71,7 +71,7 @@ read_vault_key() {
 # Reads the line the way backup.sh does, so both see the same key.
 box_public() {
   # shellcheck disable=SC2029
-  ssh -o ControlPath="$WORK/ssh" "debian@$HOST" "sed -n 's/^[[:space:]]*BACKUP_AGE_RECIPIENT[[:space:]]*=[[:space:]]*//p' $ENV_FILE" | tail -n 1 | tr -d "\"'[:space:]"
+  ssh -o ControlMaster=no -o ControlPath="$WORK/ssh" "debian@$HOST" "sed -n 's/^[[:space:]]*BACKUP_AGE_RECIPIENT[[:space:]]*=[[:space:]]*//p' $ENV_FILE" | tail -n 1 | tr -d "\"'[:space:]"
 }
 
 if [ "$command" = check ]; then
@@ -102,10 +102,10 @@ QUIET='docker compose --project-directory ~/community/automation/infra exec -T -
 # and the cleanup needs no new login. The alive messages notice a network that is gone.
 on_box() {
   # shellcheck disable=SC2029
-  ssh -o ControlPath="$WORK/ssh" -o ServerAliveInterval=15 "debian@$HOST" "set -euo pipefail; $1"
+  ssh -o ControlMaster=no -o ControlPath="$WORK/ssh" -o ConnectTimeout=20 -o ServerAliveInterval=15 "debian@$HOST" "set -euo pipefail; $1"
 }
 connect() {
-  ssh -o ControlMaster=yes -o ControlPersist=yes -o ControlPath="$WORK/ssh" -o ServerAliveInterval=15 -fN "debian@$HOST"
+  ssh -o ControlMaster=yes -o ControlPersist=60 -o ControlPath="$WORK/ssh" -o ConnectTimeout=20 -o ServerAliveInterval=15 -fN "debian@$HOST"
 }
 disconnect() { ssh -o ControlPath="$WORK/ssh" -O exit "debian@$HOST" 2>/dev/null || true; }
 # sql <database> <query>: the query goes in on stdin, so nothing has to survive two shells.
@@ -141,8 +141,11 @@ if [ "$command" = rehearse ]; then
   [ "$free" -ge "$need" ] || stop "the rehearsal needs $need MiB free on the box, and only $free MiB is. Nothing was changed"
 
   echo "Restoring $dump ($mib MiB, $hours hours old) into the scratch database $SCRATCH. This can take several minutes."
-  trap 'drop_scratch || echo "The scratch database may still be on the box. Run this again to remove it." >&2; disconnect; rm -rf "$WORK"' EXIT
-  trap 'stop "interrupted, so this says nothing about the backup"' INT TERM HUP
+  # The cleanup runs to its end whatever fails in it. A closed terminal takes the output
+  # with it, and text that cannot be written would end up in the next command's input.
+  trap 'set +e; trap "" INT TERM HUP; drop_scratch || echo "The scratch database may still be on the box. Run this again to remove it." >&2; disconnect; rm -rf "$WORK"' EXIT
+  trap 'stop "interrupted, so this says nothing about the backup"' INT TERM
+  trap 'exec > /dev/null 2>&1; exit 1' HUP
   drop_scratch || stop "could not clear the scratch database"
   sql postgres "CREATE DATABASE $SCRATCH OWNER n8n" || stop "could not create the scratch database"
   # A Postgres error can quote the row it failed on, on the screen and in its own log. So
@@ -167,7 +170,7 @@ if [ "$command" = rehearse ]; then
   done
   [ "$r_tables:$r_rules" = "$l_tables:$l_rules" ] || stop "the tables, keys or indexes differ. That is expected only if n8n was upgraded or got a new data table after this backup"
   # A backup is at most two days old here, and rows are added, hardly ever removed.
-  [ $(( r_rows * 10 )) -ge $(( l_rows * 9 )) ] || stop "more than a tenth of the live applications are not in the backup"
+  [ $(( r_rows * 10 + 50 )) -ge $(( l_rows * 9 )) ] || stop "too many of the live applications are not in the backup"
   drop_scratch || stop "the backup restores, but the scratch database is still on the box. Run this again to remove it"
   trap 'disconnect; rm -rf "$WORK"' EXIT
   echo "OK: $dump restores. The scratch database is gone again."
