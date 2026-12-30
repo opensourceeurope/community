@@ -2123,8 +2123,22 @@ docker compose up -d n8n
 
 ### Rehearse it without risking the live database
 
-Restore into a scratch database instead of over the real one. It takes a minute
-and proves that the dump loads and that the vault's key opens it. On the box:
+On your own machine, with the key from the vault at hand:
+
+```bash
+automation/scripts/backup-key.sh --host {ADMIN_HOSTNAME} rehearse
+```
+
+It loads the box's newest dump into a scratch database, `ose_restore_check`,
+compares its counts of tables, keys, workflows, credentials, and applications with the
+live database, and drops the scratch one. The dump passes through your machine to be
+decrypted and is not stored there. It stops first when the box lacks the disk space or the newest dump is older than
+two days. One person at a time can run it.
+`OK` proves that the dump loads and that the vault's key opens it. Run it after a
+change to `backup.sh`, or after a change of the backup key and a fresh backup.
+
+To rehearse an older dump, or to keep the restored data and copy something out of it,
+use a scratch database by hand. On the box:
 
 ```bash
 cd ~/community/automation/infra
