@@ -148,6 +148,33 @@ channel.
 [`automation/`](automation/) holds the workflows that run this, the email
 templates they send, and the operator runbook.
 
+## How payments are checked
+
+OSE uses AI to pre-check the invoices and receipts of expenses. A person still reviews every
+expense and decides on every payment. The AI only points out what differs or is missing, and
+it cannot approve, reject, or pay anything.
+
+- **Which model:** Qwen3-VL-8B, an open model under the Apache 2.0 license. OSE runs it
+  itself, so no AI company receives a document, and no document is used to train a model.
+- **Where it runs:** on a temporary server with a graphics card, in the Paris region of
+  Scaleway, a French cloud provider. OSE's automation creates it when expenses wait for a
+  check. Nobody can log in to it, and the model has no network access.
+- **What it reads:** the invoice or receipt, which can hold personal data such as a name or an
+  address. The model returns a fixed list of fields, such as the seller, the date, and the
+  total, and fixed rules compare them with the expense.
+- **How the data is cleaned up:** documents are held in memory, and the working files are on
+  an encrypted volume whose key is never stored. After the check, the server is deleted, and
+  its disk after it. The fields read from a document pass through [n8n](https://n8n.io),
+  which removes them within minutes.
+- **What is kept:** the expense's title, its Collective, the amount, and what was found, such
+  as a missing date, in Slack and in OSE's own table. The document stays on Open Collective,
+  where the submitter uploaded it.
+- **Which risk remains:** Scaleway owns the machine. If it acted in bad faith, it could read a
+  document in the machine's memory while the server runs.
+
+[How OSE uses AI to check invoices and receipts](automation/docs/payment-check.md) explains
+each point in full.
+
 ## License
 
 This repository carries two licenses:

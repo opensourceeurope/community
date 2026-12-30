@@ -110,10 +110,11 @@ def env_flags():
     would get rather than the dry run's redirect. Nothing in this container can send: it
     runs the render node and no node after it.
     """
-    flags = ["-e", "SLACK_CHANNEL=C0SAMPLE", "-e", "DRY_RUN=false"]
+    flags = ["-e", "SLACK_CHANNEL=C0SAMPLE", "-e", "SLACK_PAYMENTS_CHANNEL=C0PAYMENTS",
+             "-e", "DRY_RUN=false"]
     for line in open(ENV_EXAMPLE):
         match = re.match(r"^([A-Z_]+)=(.*\S)", line)
-        if match and match.group(1) not in ("SLACK_CHANNEL", "AI_API_KEY", "DRY_RUN",
+        if match and match.group(1) not in ("SLACK_CHANNEL", "SLACK_PAYMENTS_CHANNEL", "AI_API_KEY", "DRY_RUN",
                                             "DRY_RUN_RECIPIENT"):
             flags += ["-e", f"{match.group(1)}={match.group(2)}"]
     return flags

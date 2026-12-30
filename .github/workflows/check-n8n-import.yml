@@ -63,3 +63,28 @@ jobs:
       # every message.
       - name: Render every Slack message and email in n8n
         run: python3 automation/scripts/message-preview.py --all --base ''
+
+  # The payment check's tests run beside the others, because one job would run out of time.
+  payments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      # Runs the Accept and Request changes path of a payment check, so a decision that
+      # reaches Open Collective without its claim, or a refusal recorded as done, fails here.
+      - name: Run the payment decision path in n8n
+        run: python3 automation/test/payment-decision.py
+
+      # Runs a whole morning of the payment check with stand-ins for Scaleway, Open
+      # Collective and Slack, so a server left running, a link given to a stranger, or a
+      # reading n8n keeps fails here.
+      - name: Run the payment reader in n8n
+        run: python3 automation/test/payment-reader.py
+
+      - name: Open real files as the GPU server does
+        run: python3 automation/test/read-one.py

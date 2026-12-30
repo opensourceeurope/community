@@ -32,7 +32,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Slack signs every request: the X-Slack-Signature header is v0= followed by the hex\n// HMAC-SHA256 of v0:<timestamp>:<raw body>, keyed with the app's signing secret. The raw\n// body has to be the bytes Slack sent, so the webhook keeps them, and re-encoding the\n// parsed form would not reproduce them. The next node computes the HMAC with the secret\n// from n8n's credential store, so the secret never appears in this workflow.\n//\n// Nothing in the payload is trusted until the signature has been checked. `kind` only\n// decides which branch runs after the check.\n//\n// The payload is decoded from those same signed bytes, never from n8n's parsed body, so\n// what the workflow acts on is exactly what Slack signed. Slack sends interactivity as one\n// urlencoded field, payload=..., and anything else gets no payload and is refused.\nconst item = $input.first();\n// A multipart body leaves no raw bytes to read. It is not from Slack, so it is refused like\n// any unsigned request. Throwing would post a failure alert for whatever a stranger sends.\nlet raw = '';\ntry {\n  raw = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8');\n} catch (error) {\n  raw = '';\n}\nconst headers = item.json.headers || {};\nconst timestamp = String(headers['x-slack-request-timestamp'] || '');\nconst urlencoded = /^application\\/x-www-form-urlencoded\\b/i.test(String(headers['content-type'] || ''));\nconst field = raw.match(/^payload=([^&]*)$/);\nlet payload = null;\ntry {\n  payload = urlencoded && field ? JSON.parse(decodeURIComponent(field[1].replace(/\\+/g, ' '))) : null;\n} catch (error) {\n  payload = null;\n}\nlet kind = 'other';\nif (payload && payload.type === 'block_actions') {\n  const action = (payload.actions || [])[0] || {};\n  if (['ose_decide_approve', 'ose_decide_reject', 'ose_ask', 'ose_sanctions_clear'].includes(action.action_id)) kind = 'click';\n} else if (payload && payload.type === 'view_submission') {\n  const callback = (payload.view || {}).callback_id;\n  if (callback === 'ose_decision_edit' || callback === 'ose_ask_edit') kind = 'edit';\n  if (callback === 'ose_decision_confirm') kind = 'confirm';\n  if (callback === 'ose_ask_confirm') kind = 'ask';\n  if (callback === 'ose_sanctions_clear') kind = 'clear';\n}\nreturn [{ json: {\n  base: `v0:${timestamp}:${raw}`,\n  signature: String(headers['x-slack-signature'] || ''),\n  timestamp,\n  payload,\n  kind,\n} }];\n"
+        "jsCode": "// Slack signs every request: the X-Slack-Signature header is v0= followed by the hex\n// HMAC-SHA256 of v0:<timestamp>:<raw body>, keyed with the app's signing secret. The raw\n// body has to be the bytes Slack sent, so the webhook keeps them, and re-encoding the\n// parsed form would not reproduce them. The next node computes the HMAC with the secret\n// from n8n's credential store, so the secret never appears in this workflow.\n//\n// Nothing in the payload is trusted until the signature has been checked. `kind` only\n// decides which branch runs after the check.\n//\n// The payload is decoded from those same signed bytes, never from n8n's parsed body, so\n// what the workflow acts on is exactly what Slack signed. Slack sends interactivity as one\n// urlencoded field, payload=..., and anything else gets no payload and is refused.\nconst item = $input.first();\n// A multipart body leaves no raw bytes to read. It is not from Slack, so it is refused like\n// any unsigned request. Throwing would post a failure alert for whatever a stranger sends.\nlet raw = '';\ntry {\n  raw = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8');\n} catch (error) {\n  raw = '';\n}\nconst headers = item.json.headers || {};\nconst timestamp = String(headers['x-slack-request-timestamp'] || '');\nconst urlencoded = /^application\\/x-www-form-urlencoded\\b/i.test(String(headers['content-type'] || ''));\nconst field = raw.match(/^payload=([^&]*)$/);\nlet payload = null;\ntry {\n  payload = urlencoded && field ? JSON.parse(decodeURIComponent(field[1].replace(/\\+/g, ' '))) : null;\n} catch (error) {\n  payload = null;\n}\nlet kind = 'other';\nif (payload && payload.type === 'block_actions') {\n  const action = (payload.actions || [])[0] || {};\n  if (['ose_decide_approve', 'ose_decide_reject', 'ose_ask', 'ose_sanctions_clear'].includes(action.action_id)) kind = 'click';\n  if (['ose_payment_accept', 'ose_payment_request_changes'].includes(action.action_id)) kind = 'payment_click';\n} else if (payload && payload.type === 'view_submission') {\n  const callback = (payload.view || {}).callback_id;\n  if (callback === 'ose_decision_edit' || callback === 'ose_ask_edit') kind = 'edit';\n  if (callback === 'ose_decision_confirm') kind = 'confirm';\n  if (callback === 'ose_ask_confirm') kind = 'ask';\n  if (callback === 'ose_sanctions_clear') kind = 'clear';\n  if (callback === 'ose_payment_confirm') kind = 'payment_confirm';\n}\nreturn [{ json: {\n  base: `v0:${timestamp}:${raw}`,\n  signature: String(headers['x-slack-signature'] || ''),\n  timestamp,\n  payload,\n  kind,\n} }];\n"
       }
     },
     {
@@ -246,6 +246,56 @@
               },
               "renameOutput": true,
               "outputKey": "match cleared"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "14c1d488-9abb-57bb-b69b-c8bed782ee4a",
+                    "leftValue": "={{ $json.kind === 'payment_click' }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "payment button clicked"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "b6a33bcb-a45a-5208-bce0-5f8eb0a809b2",
+                    "leftValue": "={{ $json.kind === 'payment_confirm' }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "payment decision submitted"
             }
           ]
         },
@@ -1691,6 +1741,528 @@
       ],
       "alwaysOutputData": true,
       "notes": "Empties the screen and apply 3b's stamp, only the stamp read before Confirm, so apply 3b screens this row on its next run and posts the new match with its button. Until then the row reads as not screened, and Approve waits."
+    },
+    {
+      "id": "c6acc77a-efd4-522a-b5a9-5fa5c8f38fb7",
+      "name": "Acknowledge the payment click",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1120,
+        2200
+      ],
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "57495ac5-2f8c-5898-9b09-b01d6c66b8fb",
+      "name": "Read the clicked payment check",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1344,
+        2200
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ose_payment_checks"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "check_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Route by interaction').first().json.payload.actions[0].value }}"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "ed4c554d-8054-594d-b6b4-37491255b468",
+      "name": "Render the payment dialog",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        2200
+      ],
+      "parameters": {
+        "jsCode": "// The dialog behind Accept and Request changes on a payment check. Everything it shows\n// comes from the row, never from the button, which carries the check's id alone. Somebody\n// not in SLACK_DECIDERS, or a check already decided, gets a reply only the clicker sees.\n//\n// Request changes starts from the draft the check wrote. Accept starts empty, and its text\n// is optional. Nothing reaches Open Collective from here: that takes the submit button.\nconst DECIDERS = String($env.SLACK_DECIDERS || '').split(',').map((id) => id.trim()).filter(Boolean);\nconst payload = $('Route by interaction').first().json.payload;\nconst user = (payload.user || {}).id || '';\nconst action = payload.actions[0] || {};\nconst message = payload.message || {};\nconst row = $input.first().json || {};\nconst refuse = (text) => [{ json: { action: 'refuse', message: {\n  channel: (payload.channel || {}).id, user, thread_ts: message.thread_ts || message.ts, text } } }];\n\nif (!DECIDERS.includes(user)) return refuse(':no_entry: Only the people listed in SLACK_DECIDERS can decide on payments from Slack.');\nif (!row.check_id || row.check_id !== action.value) return refuse(':information_source: This payment check is not in the table any more. Decide on Open Collective.');\nif (row.decision) return refuse(':information_source: This payment check already has a decision. The thread shows it.');\n\nconst accept = action.action_id === 'ose_payment_accept';\nconst flat = (text, length) => String(text || '').replace(/\\s+/g, ' ').trim().slice(0, length);\nconst input = { type: 'plain_text_input', action_id: 'value', multiline: true, max_length: 3000 };\nif (!accept && row.draft) input.initial_value = String(row.draft).slice(0, 3000);\nconst plain = (text) => ({ type: 'plain_text', text });\nreturn [{ json: { action: 'open', body: { trigger_id: payload.trigger_id, view: {\n  type: 'modal',\n  callback_id: 'ose_payment_confirm',\n  title: plain(accept ? 'Accept' : 'Request changes'),\n  submit: plain(accept ? 'Accept' : 'Send'),\n  close: plain('Cancel'),\n  private_metadata: JSON.stringify({ check_id: row.check_id, decision: accept ? 'accepted' : 'changes_requested' }),\n  blocks: [\n    { type: 'section', text: plain(flat(row.collective_name, 80) + ': ' + flat(row.description, 120)) },\n    { type: 'section', text: plain(accept\n      ? 'This records that you checked the expense. It does not pay it. You still pay on Open Collective.'\n      : 'Send marks the expense as Incomplete on Open Collective, posts this text there as a comment, and Open Collective emails the submitter.') },\n    { type: 'input', block_id: 'ose_text', optional: accept,\n      label: plain(accept ? 'Comment on the expense' : 'Text for the submitter'),\n      hint: plain(accept ? 'Posted on Open Collective, where the submitter reads it. Leave it empty to post nothing.' : 'The submitter reads it exactly as it stands here.'),\n      element: input },\n  ],\n} } } }];"
+      }
+    },
+    {
+      "id": "ebbb43b8-0a71-55a4-87d0-9bc5effaad8f",
+      "name": "Close the payment dialog",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1120,
+        2500
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ response_action: 'clear' }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "a0368345-769c-54ba-bc30-2d75ad996fc9",
+      "name": "Read the payment decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        2500
+      ],
+      "parameters": {
+        "jsCode": "// The payment dialog was submitted, and Slack has already closed it, so what happens from\n// here is reported in the thread. The person is checked against SLACK_DECIDERS again.\nconst DECIDERS = String($env.SLACK_DECIDERS || '').split(',').map((id) => id.trim()).filter(Boolean);\nconst payload = $('Route by interaction').first().json.payload;\nconst user = (payload.user || {}).id || '';\nconst view = payload.view || {};\nlet meta = {};\ntry { meta = JSON.parse(view.private_metadata || '{}'); } catch (error) { return []; }\nif (!meta.check_id || !['accepted', 'changes_requested'].includes(meta.decision)) return [];\nconst field = (((view.state || {}).values || {}).ose_text || {}).value || {};\nreturn [{ json: { allowed: DECIDERS.includes(user), check_id: String(meta.check_id), decision: meta.decision,\n  text: String(field.value || '').trim(), user_id: user } }];"
+      }
+    },
+    {
+      "id": "bb2a5916-a50a-5b1e-ab88-9a6f5ad50d00",
+      "name": "Read the payment check to decide",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1568,
+        2500
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ose_payment_checks"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "check_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.check_id }}"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "0bcca57d-71e6-51d1-a3d0-e2ed81e18d9e",
+      "name": "Read every check of that expense",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1568,
+        2700
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ose_payment_checks"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "expense_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.expense_id || 'none' }}"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "67cda34a-a394-50d4-8aa5-85022bd87ce5",
+      "name": "Plan the payment decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        2500
+      ],
+      "parameters": {
+        "jsCode": "// Decides whether the submitted decision may go ahead, and builds the one request for Open\n// Collective. Request changes marks the expense Incomplete with the text as its comment.\n// Accept with a text posts a comment, and without one sends nothing. No request here pays,\n// approves or rejects an expense.\n//\n// The text is plain, and Open Collective takes HTML, so it is escaped.\nconst asked = $('Read the payment decision').first().json;\nconst row = $('Read the payment check to decide').first().json || {};\n// An expense that changed has a newer message, and this one speaks of what it was before.\nconst time = (value) => new Date(value || 0).getTime();\nconst newer = $input.all().some(({ json }) => json.expense_id && json.expense_id === row.expense_id && json.check_id !== row.check_id && time(json.checked_at) > time(row.checked_at));\nconst STALE = (Number($env.STALE_CLAIM_MINUTES) || 15) * 60000;\nconst claimed = row.decision_claimed_at ? Date.parse(row.decision_claimed_at) : 0;\nlet reason = '';\nif (!asked.allowed) reason = 'Only the people listed in SLACK_DECIDERS can decide on payments from Slack.';\nelse if (row.check_id !== asked.check_id) reason = 'This payment check is not in the table any more.';\nelse if (row.decision) reason = 'This payment check already has a decision.';\nelse if (newer) reason = 'The expense changed, and there is a newer message about it. Use that one.';\nelse if (claimed && Date.now() - claimed < STALE) reason = 'Somebody else is deciding on it right now.';\nelse if (asked.decision === 'changes_requested' && !asked.text) reason = 'The text was empty.';\nconst html = asked.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\r?\\n/g, '<br>');\nlet request = null;\nif (!reason && asked.decision === 'changes_requested') {\n  request = { query: 'mutation($e:ExpenseReferenceInput!,$m:String){ processExpense(expense:$e, action:MARK_AS_INCOMPLETE, message:$m){ id status } }',\n    variables: { e: { id: row.expense_id }, m: html } };\n} else if (!reason && asked.text) {\n  request = { query: 'mutation($c:CommentCreateInput!){ createComment(comment:$c){ id } }',\n    variables: { c: { expense: { id: row.expense_id }, html } } };\n}\nreturn [{ json: { ok: !reason, reason, request, check_id: asked.check_id, decision: asked.decision, user_id: asked.user_id,\n  claimed_before: row.decision_claimed_at || null, channel: row.slack_channel_id || '', thread_ts: row.slack_thread_ts || '' } }];"
+      }
+    },
+    {
+      "id": "af48f8fe-9b2b-5044-a54f-b1299e03e113",
+      "name": "May the payment decision go ahead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2016,
+        2500
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "8d469884-d3e2-547e-a7ad-97b3e3132aca",
+              "leftValue": "={{ $json.ok === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c29d6eb2-71c9-5516-9a8a-55304871df57",
+      "name": "Claim the payment check",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2240,
+        2400
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ose_payment_checks"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "check_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.check_id }}"
+            },
+            {
+              "keyName": "decision_claimed_at",
+              "condition": "eq",
+              "keyValue": "={{ $json.claimed_before }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "decision_claimed_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "914c49cc-dff7-58d1-9c66-19d9692e38f4",
+      "name": "Won the payment claim?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2464,
+        2400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "2a318dfb-59d2-523b-8ad6-73444a57e3b6",
+              "leftValue": "={{ $json.check_id === $('Plan the payment decision').first().json.check_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f5ba9d36-f0e5-57da-9443-f9fad2f35981",
+      "name": "Anything for Open Collective?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2688,
+        2400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "b6a9dad2-7062-577e-8c5d-46263c028e09",
+              "leftValue": "={{ !!$('Plan the payment decision').first().json.request }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2655a8ee-1cca-5bfa-9278-2e77d1262d7d",
+      "name": "Send the payment decision to Open Collective",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2912,
+        2300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.opencollective.com/graphql/v2",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "ose-automation/1.0 (n8n; apply 6)"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Plan the payment decision').first().json.request) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "INAPKUtNecluXues",
+          "name": "oc-expenses"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "No retry on purpose: a mutation that reached Open Collective and timed out must not be sent twice."
+    },
+    {
+      "id": "3bd7d0d0-8e7f-5220-911a-dc13044f7006",
+      "name": "Read Open Collective's answer on the payment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3136,
+        2300
+      ],
+      "parameters": {
+        "jsCode": "// What Open Collective said. Anything but a clear yes is a failure, which releases the\n// claim, so the person can try again.\nconst answer = $input.first().json || {};\nconst plan = $('Plan the payment decision').first().json;\nconst data = answer.data || {};\nconst done = plan.decision === 'changes_requested'\n  ? (data.processExpense || {}).status === 'INCOMPLETE'\n  : !!(data.createComment || {}).id;\nconst refused = Array.isArray(answer.errors) && answer.errors.length ? String((answer.errors[0] || {}).message || '') : '';\nreturn [{ json: { ok: done && !refused, refused: refused.slice(0, 200) } }];"
+      }
+    },
+    {
+      "id": "21f1f6d8-0c6a-532d-a463-897099f70103",
+      "name": "Did Open Collective take it?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3360,
+        2300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "b030cdb3-befe-5f6c-a2a6-4da03deb7170",
+              "leftValue": "={{ $json.ok === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "52901269-2ebf-55fe-a9e7-2d2bc2864294",
+      "name": "Record the payment decision",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3584,
+        2200
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ose_payment_checks"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "check_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Plan the payment decision').first().json.check_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "decision": "={{ $('Plan the payment decision').first().json.decision }}",
+            "decided_by": "={{ $('Plan the payment decision').first().json.user_id }}",
+            "decided_at": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "e303519f-19f3-5c6b-a6ba-9c0dd7a52bfc",
+      "name": "Render the payment decision reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3808,
+        2200
+      ],
+      "parameters": {
+        "jsCode": "// The decision is recorded, so the thread says who made it and what went out.\nconst plan = $('Plan the payment decision').first().json;\nif (!plan.channel || !plan.thread_ts) return [];\nconst text = plan.decision === 'changes_requested'\n  ? `:leftwards_arrow_with_hook: <@${plan.user_id}> requested changes. The expense is Incomplete on Open Collective, with the text as a comment.`\n  : `:white_check_mark: <@${plan.user_id}> accepted this. ${plan.request ? 'Their comment is on the expense. ' : ''}Payment still happens on Open Collective.`;\nreturn [{ json: { channel: plan.channel, thread_ts: plan.thread_ts, text } }];"
+      }
+    },
+    {
+      "id": "3dd1e55b-e16c-5137-b75e-b198b1fe0945",
+      "name": "Release the payment claim",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3584,
+        2400
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ose_payment_checks"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "check_id",
+              "condition": "eq",
+              "keyValue": "={{ $('Plan the payment decision').first().json.check_id }}"
+            },
+            {
+              "keyName": "decision_claimed_at",
+              "condition": "eq",
+              "keyValue": "={{ $('Claim the payment check').first().json.decision_claimed_at }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "decision_claimed_at": "={{ null }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "a97cf6c8-0f05-5752-bb2f-2f3bf0c0093a",
+      "name": "Render the failed payment reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3808,
+        2400
+      ],
+      "parameters": {
+        "jsCode": "// Open Collective did not confirm. Its own message goes into the thread, escaped for\n// Slack. With no answer at all the change may still have happened, and the reply says so.\nconst escapeSlack = (value) => String(value === null || value === undefined ? '' : value)\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\nconst plan = $('Plan the payment decision').first().json;\nconst { refused } = $(\"Read Open Collective's answer on the payment\").first().json;\nif (!plan.channel || !plan.thread_ts) return [];\nreturn [{ json: { channel: plan.channel, thread_ts: plan.thread_ts, text: refused\n  ? `:x: <@${plan.user_id}>, Open Collective refused this, and nothing was recorded: ${escapeSlack(refused)}`\n  : `:x: <@${plan.user_id}>, Open Collective gave no clear answer. Look at the expense before you try again, because the change may be there.` } }];"
+      }
+    },
+    {
+      "id": "bdf7382c-9c68-573f-b040-bb34d102eff1",
+      "name": "Render the refused payment reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2688,
+        2600
+      ],
+      "parameters": {
+        "jsCode": "// Nothing was done. The person who pressed the button learns why in the thread, since\n// their dialog has already closed.\nconst plan = $('Plan the payment decision').first().json;\nif (!plan.channel || !plan.thread_ts) return [];\nreturn [{ json: { channel: plan.channel, thread_ts: plan.thread_ts,\n  text: `:information_source: <@${plan.user_id}> pressed the button, and nothing was sent. ${plan.reason || 'Somebody else decided at the same moment.'}` } }];"
+      }
     }
   ],
   "connections": {
@@ -1778,6 +2350,20 @@
         [
           {
             "node": "Close the clearance dialog",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Acknowledge the payment click",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Close the payment dialog",
             "type": "main",
             "index": 0
           }
@@ -2406,6 +2992,254 @@
         [
           {
             "node": "Render the failed decision reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Acknowledge the payment click": {
+      "main": [
+        [
+          {
+            "node": "Read the clicked payment check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the clicked payment check": {
+      "main": [
+        [
+          {
+            "node": "Render the payment dialog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render the payment dialog": {
+      "main": [
+        [
+          {
+            "node": "Open the dialog?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close the payment dialog": {
+      "main": [
+        [
+          {
+            "node": "Read the payment decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the payment decision": {
+      "main": [
+        [
+          {
+            "node": "Read the payment check to decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the payment check to decide": {
+      "main": [
+        [
+          {
+            "node": "Read every check of that expense",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan the payment decision": {
+      "main": [
+        [
+          {
+            "node": "May the payment decision go ahead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "May the payment decision go ahead?": {
+      "main": [
+        [
+          {
+            "node": "Claim the payment check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Render the refused payment reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim the payment check": {
+      "main": [
+        [
+          {
+            "node": "Won the payment claim?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Won the payment claim?": {
+      "main": [
+        [
+          {
+            "node": "Anything for Open Collective?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Render the refused payment reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything for Open Collective?": {
+      "main": [
+        [
+          {
+            "node": "Send the payment decision to Open Collective",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record the payment decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send the payment decision to Open Collective": {
+      "main": [
+        [
+          {
+            "node": "Read Open Collective's answer on the payment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Open Collective's answer on the payment": {
+      "main": [
+        [
+          {
+            "node": "Did Open Collective take it?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Did Open Collective take it?": {
+      "main": [
+        [
+          {
+            "node": "Record the payment decision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Release the payment claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record the payment decision": {
+      "main": [
+        [
+          {
+            "node": "Render the payment decision reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render the payment decision reply": {
+      "main": [
+        [
+          {
+            "node": "Reply with the Slack decision in thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Release the payment claim": {
+      "main": [
+        [
+          {
+            "node": "Render the failed payment reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render the failed payment reply": {
+      "main": [
+        [
+          {
+            "node": "Reply with the Slack decision in thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render the refused payment reply": {
+      "main": [
+        [
+          {
+            "node": "Reply with the Slack decision in thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read every check of that expense": {
+      "main": [
+        [
+          {
+            "node": "Plan the payment decision",
             "type": "main",
             "index": 0
           }

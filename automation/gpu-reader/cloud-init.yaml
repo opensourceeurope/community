@@ -1,0 +1,43 @@
+#cloud-config
+# The words in braces are filled in by payments 2. Nobody can log in to this server: it
+# has no key, no password, and no open port.
+users: []
+disable_root: true
+ssh_pwauth: false
+package_update: true
+packages: [cryptsetup]
+write_files:
+  - path: /etc/systemd/journald.conf.d/memory-only.conf
+    content: |
+      [Journal]
+      Storage=volatile
+      ForwardToSyslog=no
+  - path: /etc/reader.env
+    permissions: "0600"
+    content: |
+      VLLM_IMAGE=vllm/vllm-openai@sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2
+      PYTHON_IMAGE=python@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+      MODEL=Qwen/Qwen3-VL-8B-Instruct-FP8
+      MODEL_REVISION=9cdc6310a8cb770ce18efaf4e9935334512aee45
+      N8N_URL={n8n_url}
+      SERVER_ID={server_id}
+      TOKEN={token}
+  - path: /etc/reader-requirements.txt
+    encoding: b64
+    content: {requirements.txt}
+  - path: /usr/local/lib/read-one
+    permissions: "0755"
+    encoding: b64
+    content: {read-one}
+  - path: /usr/local/sbin/read-documents
+    permissions: "0755"
+    encoding: b64
+    content: {read-documents}
+  - path: /usr/local/sbin/prepare-reader
+    permissions: "0755"
+    encoding: b64
+    content: {prepare-reader}
+runcmd:
+  - [groupadd, --gid, "1500", reader]
+  - [useradd, --uid, "1500", --gid, "1500", --no-create-home, --shell, /usr/sbin/nologin, reader]
+  - [/usr/local/sbin/prepare-reader]

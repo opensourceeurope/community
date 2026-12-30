@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Sends real and hostile requests at the public webhooks, through the real Caddy and n8n.
 
-The admin host answers two POST requests from the internet and nothing else: Open
+Two of the POST requests the admin host answers are tried here: Open
 Collective's webhook, which carries a key in its URL that Caddy checks, and Slack's
-interactions, which carry a signature apply 6 checks. This starts the pinned Caddy with
+interactions, which carry a signature apply 6 checks. payment-reader.py covers the third,
+the GPU server's. This starts the pinned Caddy with
 the committed Caddyfile in front of the pinned n8n, which runs the committed nodes of
 both workflows up to the point where each request has been checked and routed. Then it
 checks three things:

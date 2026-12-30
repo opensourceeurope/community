@@ -21,6 +21,8 @@ spec = importlib.util.spec_from_file_location("create_data_table", SCRIPT)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 DOCUMENTED = module.documented_columns(module.DOC)
+PAYMENTS = module.documented_columns(module.DOC, "ose_payment_checks")
+PAYMENT_TABLE = {"id": "t2", "name": "ose_payment_checks", "columns": [dict(c, id="p%d" % i) for i, c in enumerate(PAYMENTS)]}
 
 
 class Fake(http.server.BaseHTTPRequestHandler):
@@ -95,12 +97,14 @@ check(case, "not JSON" in result.stderr, "stderr: %s" % result.stderr)
 check(case, "Traceback" not in result.stderr, "stderr: %s" % result.stderr)
 check(case, Fake.writes == [], "sent %s" % Fake.writes)
 
-case = "no table: the whole table is created from the document"
+case = "no table: both tables are created from the document"
 Fake.writes = []
 result = run()
 check(case, result.returncode == 0, "exit %d: %s" % (result.returncode, result.stderr))
-check(case, len(Fake.writes) == 1 and Fake.writes[0][1] == "/api/v1/data-tables",
-      "expected one create, sent %s" % [w[1] for w in Fake.writes])
+check(case, [w[1] for w in Fake.writes] == ["/api/v1/data-tables"] * 2,
+      "expected two creates, sent %s" % [w[1] for w in Fake.writes])
+check(case, Fake.writes[-1:] and Fake.writes[-1][2] == {"name": "ose_payment_checks", "columns": PAYMENTS},
+      "the payment table differs from the document")
 if Fake.writes:
     body = Fake.writes[0][2]
     check(case, body.get("name") == "ose_applications", "wrong name %s" % body.get("name"))
@@ -111,7 +115,7 @@ if Fake.writes:
 case = "a table missing two columns: only those two are added"
 present = [dict(c, id="c%d" % i) for i, c in enumerate(DOCUMENTED[:-2])]
 present.append({"id": "x", "name": "kept_by_hand", "type": "string"})
-Fake.tables = [{"id": "t1", "name": "ose_applications", "columns": present}]
+Fake.tables = [{"id": "t1", "name": "ose_applications", "columns": present}, PAYMENT_TABLE]
 Fake.writes = []
 result = run()
 check(case, result.returncode == 0, "exit %d: %s" % (result.returncode, result.stderr))
@@ -123,7 +127,7 @@ check(case, "left alone: kept_by_hand" in result.stdout, "the extra column was n
 
 case = "a complete table: nothing is sent"
 Fake.tables = [{"id": "t1", "name": "ose_applications",
-                "columns": [dict(c, id="c%d" % i) for i, c in enumerate(DOCUMENTED)]}]
+                "columns": [dict(c, id="c%d" % i) for i, c in enumerate(DOCUMENTED)]}, PAYMENT_TABLE]
 Fake.writes = []
 result = run()
 check(case, result.returncode == 0 and Fake.writes == [], "sent %s" % Fake.writes)

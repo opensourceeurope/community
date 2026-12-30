@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: shellcheck
-        run: shellcheck automation/infra/*.sh automation/test/*.sh automation/scripts/*.sh .claude/hooks/*.sh .claude/scripts/*.sh
+        run: shellcheck automation/infra/*.sh automation/test/*.sh automation/scripts/*.sh automation/gpu-reader/prepare-reader .claude/hooks/*.sh .claude/scripts/*.sh
 
       - name: deploy.sh applies infra the way it should
         run: automation/test/deploy-infra.sh
@@ -90,7 +90,7 @@ jobs:
     timeout-minutes: 10
     strategy:
       matrix:
-        module: [scaleway-box, backup-storage]
+        module: [scaleway-box, backup-storage, payment-reader]
     defaults:
       run:
         working-directory: automation/infra/tofu/${{ matrix.module }}

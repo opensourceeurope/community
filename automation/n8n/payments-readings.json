@@ -1,0 +1,666 @@
+{
+  "name": "payments 3 — readings: hands the GPU server the documents to read, and takes what it read",
+  "nodes": [
+    {
+      "id": "751c9d39-f60c-5894-aa56-cf8604cd7ccf",
+      "name": "GPU server calls",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "payments-reader",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "8cbc5a9f-1527-5e78-97ab-55321af277fb",
+      "notes": "Only the temporary GPU server of payments 2 calls this. The key, the server and its address are checked before anything else runs."
+    },
+    {
+      "id": "5b599336-8a06-5b8d-9c26-da5a06343654",
+      "name": "Read the call",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Takes the call apart and keeps only what has the expected form. What a document says is\n// written by a stranger, and the GPU server passes it on, so every value is cut to a fixed\n// list of fields, types and lengths here.\nconst call = $input.first().json || {};\nconst headers = call.headers || {};\nconst body = call.body && typeof call.body === 'object' ? call.body : {};\nconst server = String(headers['x-payment-reader'] || '');\nconst token = typeof body.token === 'string' ? body.token : '';\n// Caddy sets this header itself and drops whatever the caller wrote in it.\nconst ip = String(headers['x-forwarded-for'] || '').split(',').pop().trim();\nconst text = (value, length) => (typeof value === 'string' && value.trim() ? value.slice(0, length) : null);\nconst reading = (r) => (r && r.status === 'read' ? {\n  status: 'read', kind: text(r.kind, 30), seller: text(r.seller, 200), recipient: text(r.recipient, 200),\n  date: text(r.date, 10), total: text(r.total, 14), currency: text(r.currency, 3), vat: text(r.vat, 14), number: text(r.number, 60),\n  seller_address: r.seller_address === true, seller_tax_id: r.seller_tax_id === true, description: r.description === true,\n  tax_exemption: r.tax_exemption === true, pages_left_out: Number(r.pages_left_out) > 0 ? 1 : 0,\n} : { status: r && r.status === 'unavailable' ? 'unavailable' : 'failed' });\nconst readings = {};\nfor (const [id, value] of Object.entries(body.readings && typeof body.readings === 'object' ? body.readings : {}).slice(0, 300)) {\n  if (/^[A-Za-z0-9_-]{1,80}$/.test(id)) readings[id] = reading(value);\n}\n// What this server was handed before, so nothing is offered to it twice.\nconst seen = (Array.isArray(body.seen) ? body.seen : []).slice(0, 1000).filter((id) => typeof id === 'string' && id.length <= 80);\nconst formed = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(server) && /^[0-9a-f]{64}$/.test(token) && /^[0-9a-f.:]{7,45}$/i.test(ip);\nreturn [{ json: { formed, server, token: formed ? token : '', ip, readings, seen, finished: body.finished === true } }];"
+      }
+    },
+    {
+      "id": "3211a282-22f1-5754-a510-34bee93b447d",
+      "name": "Is it formed like our call?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "3211a282-22f1-5754-a510-34bee93b447d",
+              "leftValue": "={{ $json.formed === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d4eb7f92-427e-500d-974f-787f2b45d93c",
+      "name": "Hash the key it sent",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        672,
+        300
+      ],
+      "parameters": {
+        "action": "hash",
+        "type": "SHA256",
+        "value": "={{ $json.token }}",
+        "dataPropertyName": "token_hash",
+        "encoding": "hex"
+      }
+    },
+    {
+      "id": "863c0794-aac0-5c3a-9932-9eb7502c5f5e",
+      "name": "Look the server up at Scaleway",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.scaleway.com/instance/v1/zones/fr-par-2/servers/{{ $json.server }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "gKoYIlELfwzcQC6I",
+          "name": "scaleway-gpu"
+        }
+      }
+    },
+    {
+      "id": "bf2cd1d1-351a-58be-b361-c574fe78ee6b",
+      "name": "Is it our server?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "bf2cd1d1-351a-58be-b361-c574fe78ee6b",
+              "leftValue": "={{ (($json.server || {}).tags || []).includes('ose-payment-check') && $json.server.tags.includes('key-sha256-' + $('Hash the key it sent').first().json.token_hash) && $json.server.id === $('Read the call').first().json.server && $json.server.project === $env.SCALEWAY_GPU_PROJECT_ID && $json.server.state === 'running' && [$json.server.public_ip].concat($json.server.public_ips || []).some((a) => !!a && a.address === $('Read the call').first().json.ip) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "792b7d82-a93d-56f6-aaff-103e133bdbf8",
+      "name": "Refuse the call",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1120,
+        560
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'unauthorized' }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    },
+    {
+      "id": "e744dfd1-d873-50d8-8e9a-80e778e67230",
+      "name": "Is it finished?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1344,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "e744dfd1-d873-50d8-8e9a-80e778e67230",
+              "leftValue": "={{ $('Read the call').first().json.finished === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "75788b7c-fa97-58ab-a1dd-52060990ac07",
+      "name": "Delete the finished server",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1568,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.scaleway.com/instance/v1/zones/fr-par-2/servers/{{ $('Read the call').first().json.server }}/action",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ action: 'terminate' }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "gKoYIlELfwzcQC6I",
+          "name": "scaleway-gpu"
+        }
+      }
+    },
+    {
+      "id": "d8fe7ada-8afb-51e7-8b3a-ec0b93145c8a",
+      "name": "Say goodbye",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1792,
+        100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ documents: [] }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "ffad3edd-c985-5481-9c26-2f2da9399e32",
+      "name": "Fetch the expenses still to check",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1568,
+        400
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_WITH_PAYMENTS_FETCH_ID",
+          "cachedResultName": "payments 1 — fetch: reads the approved expenses and their documents from Open Collective"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "3de47907-cf2d-5b45-b433-8f54c0413bc9",
+      "name": "Sort what was read and what comes next",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// An expense is reported once every document of it was read or cannot be opened. The next\n// ones are handed over a few at a time, because Open Collective's links run out.\n//\n// When the fault is ours, such as a refused link or a model that stopped, the expense is\n// passed over. The next server reads it, or payments 2 reports it at ten as not read. The\n// same goes for one whose message Slack refused, so it never holds up the others.\nconst DOCUMENTS_AT_ONCE = 15;\nconst { readings, seen } = $('Read the call').first().json;\nconst known = (file) => readings[file.id] && readings[file.id].status !== 'unavailable';\nconst ready = [];\nconst next = [];\nfor (const item of $input.all()) {\n  const expense = item.json;\n  if (!expense.check_id) continue;\n  const files = (expense.items || []).flatMap((i) => i.files || []).concat(expense.attached_files || []);\n  // A document kept outside Open Collective has no address here, and is never read.\n  // Nor is one of a grant or another kind of expense, because no rule here covers it.\n  const wanted = ['RECEIPT', 'INVOICE'].includes(expense.type) ? files.filter((file) => file.url) : [];\n  if (wanted.every(known)) {\n    ready.push({ ...expense, readings: Object.fromEntries(wanted.map((file) => [file.id, readings[file.id]])) });\n  } else if (wanted.some((file) => seen.includes(file.id))) {\n    continue;\n  } else if (next.length === 0 || next.length + wanted.length <= DOCUMENTS_AT_ONCE) {\n    next.push(...wanted.map((file) => ({ id: file.id, url: file.url })));\n  }\n}\nreturn [{ json: { ready, next } }];"
+      }
+    },
+    {
+      "id": "ce68ad34-8020-50e8-88c4-aaa4a1ea15a8",
+      "name": "Expenses that were read",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        300
+      ],
+      "parameters": {
+        "jsCode": "return $input.first().json.ready.map((json) => ({ json }));"
+      }
+    },
+    {
+      "id": "806b1b56-660a-562d-848b-b25cd0d09df4",
+      "name": "Report the checked expenses",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        2240,
+        300
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "REPLACE_WITH_PAYMENTS_REPORT_ID",
+          "cachedResultName": "payments 4 — report: compares each expense with its documents and OSE's rules, and posts the result to Slack"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c24c32e8-8b9f-5253-abfd-80e54bad3cd9",
+      "name": "Anything left to read?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2016,
+        560
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c24c32e8-8b9f-5253-abfd-80e54bad3cd9",
+              "leftValue": "={{ $json.next.length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b3ecec5b-41b1-5c77-a69f-d831cdc38230",
+      "name": "Documents to read next",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        500
+      ],
+      "parameters": {
+        "jsCode": "return $input.first().json.next.map((json) => ({ json }));"
+      }
+    },
+    {
+      "id": "5cf7ba99-94ea-5b74-8cfc-3d4bc01a42b8",
+      "name": "Ask Open Collective for a short-lived link",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2464,
+        500
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}?json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "batching": {
+            "batch": {
+              "batchSize": 5,
+              "batchInterval": 500
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "INAPKUtNecluXues",
+          "name": "oc-expenses"
+        }
+      }
+    },
+    {
+      "id": "6c1a95bc-027e-5fa1-ad8c-527e4ac366d0",
+      "name": "Put the links together",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2688,
+        500
+      ],
+      "parameters": {
+        "jsCode": "// A document whose link Open Collective refused goes along without one, and the server\n// answers that it was unavailable.\nconst documents = $('Documents to read next').all();\nreturn [{ json: { documents: documents.map((item, index) => {\n  const url = String((($input.all()[index] || {}).json || {}).url || '');\n  return { id: item.json.id, url: /^https:\\/\\/[a-z0-9.-]+\\.amazonaws\\.com\\//.test(url) ? url : null };\n}) } }];"
+      }
+    },
+    {
+      "id": "35dfead6-a717-50a7-829e-93cec0354dd8",
+      "name": "Hand over the links",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2912,
+        500
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ documents: $json.documents }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "37f8cb44-ef32-5e59-b2b5-cb550226ac6d",
+      "name": "Nothing left to read",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2240,
+        700
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ documents: [] }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "GPU server calls": {
+      "main": [
+        [
+          {
+            "node": "Read the call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the call": {
+      "main": [
+        [
+          {
+            "node": "Is it formed like our call?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it formed like our call?": {
+      "main": [
+        [
+          {
+            "node": "Hash the key it sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Refuse the call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hash the key it sent": {
+      "main": [
+        [
+          {
+            "node": "Look the server up at Scaleway",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Look the server up at Scaleway": {
+      "main": [
+        [
+          {
+            "node": "Is it our server?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it our server?": {
+      "main": [
+        [
+          {
+            "node": "Is it finished?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Refuse the call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it finished?": {
+      "main": [
+        [
+          {
+            "node": "Delete the finished server",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch the expenses still to check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete the finished server": {
+      "main": [
+        [
+          {
+            "node": "Say goodbye",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch the expenses still to check": {
+      "main": [
+        [
+          {
+            "node": "Sort what was read and what comes next",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sort what was read and what comes next": {
+      "main": [
+        [
+          {
+            "node": "Expenses that were read",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Anything left to read?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expenses that were read": {
+      "main": [
+        [
+          {
+            "node": "Report the checked expenses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything left to read?": {
+      "main": [
+        [
+          {
+            "node": "Documents to read next",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nothing left to read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Documents to read next": {
+      "main": [
+        [
+          {
+            "node": "Ask Open Collective for a short-lived link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Open Collective for a short-lived link": {
+      "main": [
+        [
+          {
+            "node": "Put the links together",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Put the links together": {
+      "main": [
+        [
+          {
+            "node": "Hand over the links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "Europe/Berlin",
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "errorWorkflow": "qWHuHamNdmvfrSRt",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "pinData": {}
+}

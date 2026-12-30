@@ -447,7 +447,7 @@ if [ -f "$TABLE" ]; then
   table_args=()
   [ "$dry_run" = true ] && table_args+=(--dry-run)
   python3 "$TABLE" ${table_args[@]+"${table_args[@]}"} \
-    || die "could not bring the ose_applications columns up to date, so the workflows were not synced. The deploy key needs the dataTable:read and dataTableColumn:create scopes"
+    || die "could not bring the data tables up to date, so the workflows were not synced. The deploy key needs the dataTable:read, dataTable:create and dataTableColumn:create scopes"
 else
   echo "WARNING: no $TABLE, so no data table column was added" >&2
 fi

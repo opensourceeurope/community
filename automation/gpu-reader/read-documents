@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Asks n8n for documents, has each one read, and sends back what was read.
+
+It runs once, on the temporary GPU server, after the model has started. The server lets
+nobody in, so every request starts here. Each call hands n8n the readings of the last
+round and gets the links of the next one. `--finished` tells n8n that this server is done,
+whether it read anything or not, and n8n deletes it.
+
+A document goes from Open Collective's storage into memory, from there into the container
+that reads it, and nowhere else. What this prints reaches the server's log, so it prints
+counts and never a name, a link, or a value.
+"""
+import http.client
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
+MAX_BYTES = 25 * 1024 * 1024
+ROUNDS = 40
+STORAGE = re.compile(r"^[a-z0-9.-]+\.amazonaws\.com$")
+READER = [
+    "docker", "run", "--rm", "-i", "--network", "none", "--read-only", "--user", "1500:1500",
+    "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--ulimit", "core=0",
+    "--memory", "4g", "--memory-swap", "4g", "--pids-limit", "64", "--log-driver", "none",
+    "--tmpfs", "/tmp:size=1g,mode=1777",
+    "-v", "/run/reader:/run/reader:ro", "-v", "/srv/encrypted/python:/python:ro",
+    "-v", "/usr/local/lib/read-one:/read-one:ro", "-e", "PYTHONPATH=/python",
+    "-e", "PYTHONDONTWRITEBYTECODE=1",
+]
+SOCKET = "/run/reader/api.sock"
+FAILED = {"status": "failed"}  # the document cannot be read
+UNAVAILABLE = {"status": "unavailable"}  # we could not read it, and the submitter is not to blame
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+# No proxy and no redirect: a document or the key goes to the address it is meant for.
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+
+
+def call(url, server, token, message):
+    """One call to n8n. Tries again, because n8n restarts when it is updated."""
+    request = urllib.request.Request(
+        url, json.dumps({"token": token, **message}).encode(),
+        {"Content-Type": "application/json", "X-Payment-Reader": server, "User-Agent": "ose-payment-reader/1.0"})
+    for attempt in range(6):
+        try:
+            with opener.open(request, timeout=180) as answer:
+                return json.load(answer)
+        except (OSError, ValueError) as error:
+            code = getattr(error, "code", type(error).__name__)
+            print(f"n8n did not answer: {code}", flush=True)
+            if attempt == 5:
+                raise SystemExit(1)
+            time.sleep(10 * (attempt + 1))
+
+
+def fetch(url):
+    address = urllib.parse.urlsplit(url)
+    if address.scheme != "https" or address.port or not STORAGE.match(address.hostname or ""):
+        raise ValueError("not a link to Open Collective's storage")
+    with opener.open(url, timeout=60) as answer:
+        data = answer.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise ValueError("too large")
+    return data
+
+
+def fetched(url):
+    try:
+        return fetch(url) if url else None
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+
+
+def read(data):
+    if data is None:
+        return UNAVAILABLE
+    name = "read-one-" + uuid.uuid4().hex
+    try:
+        done = subprocess.run([*READER, "--name", name, os.environ["PYTHON_IMAGE"], "python", "/read-one"],
+                              input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=300)
+        if done.returncode in (125, 126, 127):  # Docker did not start it
+            return UNAVAILABLE
+        result = json.loads(done.stdout)
+        return result if isinstance(result, dict) else FAILED
+    except subprocess.TimeoutExpired:
+        # The time limit ends only the docker command. The container would run on, beside
+        # the documents that follow.
+        subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return FAILED
+    except ValueError:
+        return FAILED
+    except OSError:
+        return UNAVAILABLE
+
+
+def model_answers():
+    try:
+        with socket.socket(socket.AF_UNIX) as line:
+            line.settimeout(20)
+            line.connect(SOCKET)
+            line.sendall(b"GET /health HTTP/1.0\r\nHost: model\r\n\r\n")
+            return b" 200 " in line.recv(100)
+    except OSError:
+        return False
+
+
+def main():
+    url, server, token = (os.environ[name] for name in ("N8N_URL", "SERVER_ID", "TOKEN"))
+    if sys.argv[1:] == ["--finished"]:
+        call(url, server, token, {"finished": True})
+        return
+    seen, readings = set(), {}
+    for _ in range(ROUNDS):
+        # n8n leaves out what is in `seen`, so an expense it could not report is not read twice.
+        documents = call(url, server, token, {"readings": readings, "seen": sorted(seen)}).get("documents") or []
+        new = [d for d in documents if d["id"] not in seen]
+        if not new:
+            break
+        readings = {}
+        # All at once, because a slow document must not let the links of the others run out.
+        waiting = [(document["id"], fetched(document.get("url"))) for document in new]
+        for name, data in waiting:
+            seen.add(name)
+            readings[name] = read(data)
+            if readings[name].get("status") == "unavailable" and data is not None and not model_answers():
+                print("the model stopped", flush=True)
+                call(url, server, token, {"readings": readings, "seen": sorted(seen)})
+                return
+        failed = sum(r.get("status") != "read" for r in readings.values())
+        print(f"read {len(readings) - failed} documents, {failed} failed", flush=True)
+    print("nothing left to read", flush=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

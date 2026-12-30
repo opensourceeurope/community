@@ -28,3 +28,9 @@ jobs:
 
       - name: Check that no email address reaches a model
         run: node automation/test/model-input-redaction.mjs
+
+      - name: Check the payment rules on made-up expenses
+        run: node automation/test/payment-check.mjs
+
+      - name: Check that payments 2 carries the current GPU server files
+        run: python3 automation/scripts/embed-gpu-reader.py --check

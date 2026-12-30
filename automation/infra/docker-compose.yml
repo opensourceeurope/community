@@ -53,6 +53,10 @@ services:
       # happened to an applicant and short enough to never think about disk.
       EXECUTIONS_DATA_PRUNE: ${EXECUTIONS_DATA_PRUNE}
       EXECUTIONS_DATA_MAX_AGE: ${EXECUTIONS_DATA_MAX_AGE}
+      # A workflow set to save nothing still leaves each run in the database until
+      # this many minutes pass, 15 unless set. The payments runs hold what was read
+      # on receipts, so it is one minute.
+      EXECUTIONS_DATA_PRUNE_HARD_DELETE_INTERVAL: "1"
       # --- credential encryption: losing this loses every stored credential ---
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
       # The workflows read their configuration via $env expressions, which
@@ -118,6 +122,10 @@ services:
       FORM_URL_OSE: ${FORM_URL_OSE}
       SMTP_FROM: ${SMTP_FROM}
       SLACK_CHANNEL: ${SLACK_CHANNEL}
+      # Defaulted to empty, so a box whose .env predates it keeps deploying.
+      SLACK_PAYMENTS_CHANNEL: ${SLACK_PAYMENTS_CHANNEL:-}
+      SCALEWAY_GPU_PROJECT_ID: ${SCALEWAY_GPU_PROJECT_ID:-}
+      SCALEWAY_GPU_SECURITY_GROUP_ID: ${SCALEWAY_GPU_SECURITY_GROUP_ID:-}
       # Defaulted to empty, which lets nobody decide from Slack, so a box whose .env
       # predates it keeps deploying.
       SLACK_DECIDERS: ${SLACK_DECIDERS:-}

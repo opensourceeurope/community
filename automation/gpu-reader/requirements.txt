@@ -1,0 +1,10 @@
+# Pinned by hash, for the GPU server (x86-64) and for the test on an Arm laptop.
+pillow==13.0.0 \
+    --hash=sha256:5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582 \
+    --hash=sha256:19b66ca0a4d25cc0200b381ce824c7ea090db61427315e73cfb05dbf1b35c369
+pillow-heif==1.9.0 \
+    --hash=sha256:953de30caa85482ed0d76cc94f9ccb41a4b0c0dddffb0426540462613b054060 \
+    --hash=sha256:6a50273262dd7ccce79f7325a5be41bc27506358e972736c8d129755b897436e
+pypdfium2==5.16.1 \
+    --hash=sha256:d0267f03985910f8e43e7b59047a8e89a26c64d842c7f30e3328f560edcb2f98 \
+    --hash=sha256:79cdfe0c2eb9c51748742f644530493199f7e3714a4eff906e895ac2b7c447cc

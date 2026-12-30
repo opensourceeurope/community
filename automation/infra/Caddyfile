@@ -8,8 +8,9 @@
 # more. n8n itself serves forms at /form/<path> and keeps the editor at /, so
 # the bare-URL form is this rewrite, not an n8n feature.
 #
-# N8N_HOST is where two services call: Open Collective, when someone applies or
-# a decision is made, and Slack, when a reviewer presses a button. Deliberately
+# N8N_HOST is where other services call: Open Collective, when someone applies or
+# a decision is made, Slack, when a reviewer presses a button, and the payment
+# check's temporary GPU server, while it reads documents. Deliberately
 # not named after n8n: every hostname issued a certificate appears in public
 # Certificate Transparency logs, and there is no reason to advertise which
 # software is behind it.
@@ -86,9 +87,9 @@
 	}
 }
 
-# What both webhooks have in common once a request passed its check. The path is
+# What the webhooks have in common once a request passed its check. The path is
 # written out again, which drops the query, and with it Open Collective's key, so
-# n8n never stores it. 128 KB is far above what either service sends. n8n stores
+# n8n never stores it. 128 KB is far above what any caller sends. n8n stores
 # the body of every call that reaches it, a forged Slack one included, so the
 # limit keeps a flood of them from filling the disk quickly. It does not stop one.
 (webhook) {
@@ -157,6 +158,20 @@
 	}
 	handle @slack {
 		import webhook /webhook/slack-interactions
+	}
+
+	# The payment check's temporary GPU server asks here for links to documents and
+	# brings back what it read. payments 3 checks the key in the body, the server
+	# at Scaleway and the caller's address, which Caddy cannot. The header holds
+	# the server's id, which is no secret, and only turns a scanner away.
+	@payment_reader {
+		method POST
+		path /webhook/payments-reader
+		header_regexp type Content-Type ^application/json(\s*;|$)
+		header_regexp server X-Payment-Reader ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$
+	}
+	handle @payment_reader {
+		import webhook /webhook/payments-reader
 	}
 
 	# n8n used to link the form's later pages on this host. Whoever still has

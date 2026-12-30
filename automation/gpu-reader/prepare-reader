@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Runs once, from cloud-init, before any document arrives. Every place a
+# document could be written is either memory or a volume whose key is in memory.
+set -euo pipefail
+# shellcheck source=/dev/null
+. /etc/reader.env
+export PYTHON_IMAGE N8N_URL SERVER_ID TOKEN
+
+# Whatever happens below, n8n hears that this server is done and deletes it. If this call
+# fails as well, n8n deletes the server by its age.
+trap '/usr/local/sbin/read-documents --finished || true' EXIT
+
+# Memory must not reach a disk: no swap, no crash dumps, no logs on disk.
+swapoff -a
+# One at a time: with one unit missing, systemctl stops none of them.
+for unit in apport.service syslog.socket rsyslog.service; do
+  if systemctl cat "$unit" >/dev/null 2>&1; then systemctl disable --now "$unit"; fi
+done
+sysctl -qw kernel.core_pattern='|/bin/false' fs.suid_dumpable=0 vm.swappiness=0
+systemctl restart systemd-journald
+# What the journal wrote to disk between the boot and the restart.
+rm -rf /var/log/journal
+
+# The model, the images, and everything Docker writes go into one encrypted file. The
+# server has a single disk, so nothing but the server itself has to be deleted later.
+fallocate -l 80G /encrypted.img
+blank=$(losetup --find --show --direct-io=on /encrypted.img)
+
+# The key is read from the random generator into the kernel and stored nowhere.
+cryptsetup open --type plain --cipher aes-xts-plain64 --key-size 512 \
+  --key-file /dev/urandom "$blank" encrypted
+mkfs.ext4 -q /dev/mapper/encrypted
+mkdir -p /srv/encrypted
+mount /dev/mapper/encrypted /srv/encrypted
+
+# Everything Docker writes goes onto that volume.
+systemctl stop docker.socket docker.service containerd.service
+for name in docker containerd; do
+  mkdir -p "/srv/encrypted/$name" "/var/lib/$name"
+  mount --bind "/srv/encrypted/$name" "/var/lib/$name"
+done
+systemctl start containerd.service docker.service
+
+install -d -o reader -g reader /srv/encrypted/models
+install -d -o reader -g reader -m 0700 /run/reader
+
+# Fails here, in the first minutes, if the GPU does not work under the model's
+# restrictions, and not after the model has been downloaded.
+docker run --rm --gpus all --network none --read-only --user 1500:1500 \
+  --cap-drop ALL --security-opt no-new-privileges \
+  --entrypoint nvidia-smi "$VLLM_IMAGE" -L
+
+# What opens the documents: three packages, pinned by hash. Installed while no document
+# is here, because the container that reads one has no network.
+install -d -o reader -g reader /srv/encrypted/python
+docker run --rm --user 1500:1500 -e HOME=/tmp -v /srv/encrypted/python:/python \
+  -v /etc/reader-requirements.txt:/requirements.txt:ro "$PYTHON_IMAGE" \
+  pip install --quiet --no-cache-dir --only-binary :all: --require-hashes --target /python -r /requirements.txt
+
+# The download has a network and sees no document.
+docker run --rm --user 1500:1500 -e HOME=/tmp -e HF_HUB_DISABLE_TELEMETRY=1 \
+  -v /srv/encrypted/models:/models --entrypoint hf "$VLLM_IMAGE" \
+  download "$MODEL" --revision "$MODEL_REVISION" --local-dir /models/reader
+
+# The model sees documents and has no network. Its file system is read-only,
+# and its scratch space and log are in memory. The caches that would reuse a
+# document for a later request are off. vLLM compiles a module into /tmp and
+# loads it, which Docker forbids there without exec.
+docker run -d --name receipt-reader --gpus all \
+  --network none --read-only --user 1500:1500 \
+  --cap-drop ALL --security-opt no-new-privileges --ulimit core=0 \
+  --shm-size 8g --tmpfs /tmp:size=16g,mode=1777,exec \
+  --log-driver journald \
+  -v /srv/encrypted/models:/models:ro -v /run/reader:/run/reader \
+  -e HOME=/tmp -e USER=reader -e XDG_CACHE_HOME=/tmp/cache \
+  -e HF_HOME=/tmp/hf -e VLLM_CACHE_ROOT=/tmp/vllm -e TRITON_CACHE_DIR=/tmp/triton \
+  -e HF_HUB_OFFLINE=1 -e VLLM_NO_USAGE_STATS=1 -e VLLM_HOST_IP=127.0.0.1 \
+  "$VLLM_IMAGE" \
+  /models/reader --served-model-name receipt-reader \
+  --uds /run/reader/api.sock \
+  --max-model-len 16384 --max-num-seqs 1 --gpu-memory-utilization 0.9 \
+  --limit-mm-per-prompt '{"image": 4, "video": 0}' \
+  --no-enable-prefix-caching --mm-processor-cache-gb 0
+
+# Loading the model takes a few minutes. Its socket answers when it is done.
+for _ in $(seq 90); do
+  if curl -fs --unix-socket /run/reader/api.sock http://model/health >/dev/null 2>&1; then break; fi
+  if [ "$(docker inspect -f '{{.State.Running}}' receipt-reader)" != true ]; then break; fi
+  sleep 5
+done
+
+# No document is asked for unless every protection is on.
+safe=yes
+expect() { if [ "$2" != "$3" ]; then echo "NOT SAFE: $1" >&2; safe=no; fi; }
+expect "the model answers" "$(curl -s -o /dev/null -w '%{http_code}' --unix-socket /run/reader/api.sock http://model/health || true)" 200
+expect "the model has no network" "$(docker inspect -f '{{.HostConfig.NetworkMode}}' receipt-reader)" none
+expect "the model's file system is read-only" "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' receipt-reader)" true
+expect "no swap" "$(swapon --show --noheadings | wc -l | tr -d ' ')" 0
+expect "no crash dumps" "$(cat /proc/sys/kernel/core_pattern)" "|/bin/false"
+expect "no log on a disk" "$(find /var/log/journal -name '*.journal' 2>/dev/null | wc -l | tr -d ' ')" 0
+expect "Docker writes to the encrypted volume" "$(findmnt -no SOURCE /var/lib/docker | cut -d'[' -f1)" /dev/mapper/encrypted
+if [ "$safe" != yes ]; then exit 1; fi
+
+/usr/local/sbin/read-documents

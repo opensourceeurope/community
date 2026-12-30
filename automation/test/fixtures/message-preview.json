@@ -1866,5 +1866,222 @@
         }
       ]
     }
+  },
+  "Render the payment check message": {
+    "feeds": {
+      "Check each expense against the rules": [
+        {
+          "type": "RECEIPT",
+          "amount_cents": 4685,
+          "currency": "EUR",
+          "description": "Lunch for the contributor meeting",
+          "collective_name": "Sample Collective",
+          "url": "https://opencollective.com/sample-collective/expenses/1001",
+          "items": [
+            {
+              "amount_cents": 4685,
+              "currency": "EUR",
+              "files": [
+                {
+                  "id": "sample-1001",
+                  "url": "https://opencollective.com/api/files/sample-1001"
+                }
+              ]
+            }
+          ],
+          "attached_files": [],
+          "verdict": "ok",
+          "findings": [],
+          "expense_id": 1001,
+          "draft": "",
+          "check_id": "sample-1001.0a1b2c3d"
+        },
+        {
+          "type": "RECEIPT",
+          "amount_cents": 4685,
+          "currency": "EUR",
+          "description": "Taxi <!channel> & train",
+          "collective_name": "Sample Collective",
+          "url": "https://opencollective.com/sample-collective/expenses/1002",
+          "items": [
+            {
+              "amount_cents": 4685,
+              "currency": "EUR",
+              "files": [
+                {
+                  "id": "sample-1002",
+                  "url": "https://opencollective.com/api/files/sample-1002"
+                }
+              ]
+            }
+          ],
+          "attached_files": [],
+          "verdict": "check",
+          "findings": [
+            "Document 1 does not show the seller's address",
+            "The expense asks for 46.85 EUR, and the document shows 41.20 EUR"
+          ],
+          "expense_id": 1002,
+          "draft": "Sample draft",
+          "check_id": "sample-1002.0a1b2c3d"
+        },
+        {
+          "type": "INVOICE",
+          "amount_cents": 120000,
+          "currency": "EUR",
+          "description": "Website work in November",
+          "collective_name": "Sample Collective",
+          "url": "https://opencollective.com/sample-collective/expenses/1003",
+          "items": [
+            {
+              "amount_cents": 4685,
+              "currency": "EUR",
+              "files": [
+                {
+                  "id": "sample-1003",
+                  "url": "https://opencollective.com/api/files/sample-1003"
+                }
+              ]
+            }
+          ],
+          "attached_files": [
+            {
+              "id": "sample-extra",
+              "url": "https://opencollective.com/api/files/sample-extra"
+            }
+          ],
+          "verdict": "check",
+          "findings": [
+            "Document 1 is addressed to OSE. It must be addressed to the Collective or the person who ordered"
+          ],
+          "expense_id": 1003,
+          "draft": "Sample draft",
+          "check_id": "sample-1003.0a1b2c3d"
+        },
+        {
+          "type": "RECEIPT",
+          "amount_cents": 4685,
+          "currency": "EUR",
+          "description": "Hosting",
+          "collective_name": "Sample Collective",
+          "url": "https://opencollective.com/sample-collective/expenses/1004",
+          "items": [
+            {
+              "amount_cents": 4685,
+              "currency": "EUR",
+              "files": [
+                {
+                  "id": "sample-1004",
+                  "url": "https://opencollective.com/api/files/sample-1004"
+                }
+              ]
+            }
+          ],
+          "attached_files": [],
+          "verdict": "not_checked",
+          "findings": [
+            "Document 1 could not be read"
+          ],
+          "expense_id": 1004,
+          "draft": "Sample draft",
+          "check_id": "sample-1004.0a1b2c3d"
+        },
+        {
+          "type": "RECEIPT",
+          "amount_cents": 4685,
+          "currency": "EUR",
+          "description": "Train to the contributor meeting",
+          "collective_name": "Sample Collective",
+          "url": "https://opencollective.com/sample-collective/expenses/1090",
+          "items": [
+            {
+              "amount_cents": 4685,
+              "currency": "EUR",
+              "files": [
+                {
+                  "id": "sample-1001",
+                  "url": "https://opencollective.com/api/files/sample-1001"
+                }
+              ]
+            }
+          ],
+          "attached_files": [],
+          "verdict": "ok",
+          "findings": [],
+          "expense_id": 1090,
+          "draft": "",
+          "check_id": "sample-1090.0a1b2c3d",
+          "notes": [
+            "Not enough money: the Collective has 8.54 EUR, and this needs 46.85 EUR"
+          ]
+        }
+      ]
+    }
+  },
+  "Render the payment decision reply": {
+    "feeds": {
+      "Plan the payment decision": [
+        {
+          "ok": true,
+          "reason": "",
+          "request": {
+            "query": "sample"
+          },
+          "check_id": "sample-1002.0a1b2c3d",
+          "user_id": "U0DECIDER",
+          "channel": "C0PAYMENTS",
+          "thread_ts": "1730000000.000100",
+          "decision": "changes_requested"
+        }
+      ],
+      "Record the payment decision": [
+        {
+          "check_id": "sample-1002.0a1b2c3d"
+        }
+      ]
+    }
+  },
+  "Render the refused payment reply": {
+    "feeds": {
+      "Plan the payment decision": [
+        {
+          "ok": false,
+          "reason": "This payment check already has a decision.",
+          "request": null,
+          "check_id": "sample-1002.0a1b2c3d",
+          "user_id": "U0DECIDER",
+          "channel": "C0PAYMENTS",
+          "thread_ts": "1730000000.000100",
+          "decision": "accepted"
+        }
+      ]
+    }
+  },
+  "Render the failed payment reply": {
+    "feeds": {
+      "Plan the payment decision": [
+        {
+          "ok": true,
+          "reason": "",
+          "request": null,
+          "check_id": "sample-1002.0a1b2c3d",
+          "user_id": "U0DECIDER",
+          "channel": "C0PAYMENTS",
+          "thread_ts": "1730000000.000100",
+          "decision": "changes_requested"
+        }
+      ],
+      "Read Open Collective's answer on the payment": [
+        {
+          "ok": false,
+          "refused": "Can not mark expense as incomplete in current status (PAID) <!channel>"
+        }
+      ],
+      "Release the payment claim": [
+        {
+          "check_id": "sample-1002.0a1b2c3d"
+        }
+      ]
+    }
   }
 }

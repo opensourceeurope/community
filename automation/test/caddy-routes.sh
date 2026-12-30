@@ -2,7 +2,7 @@
 # Runs the production Caddyfile in the production Caddy image, in front of a
 # stub that stands in for n8n and answers with the path it was asked for. Then
 # checks, path by path, what each hostname lets through: the applicant host
-# only the form, the admin host only the two webhooks, and neither one the
+# only the form, the admin host only the webhooks, and neither one the
 # editor or the API. public-webhooks.py sends hostile requests at the webhooks
 # with a real n8n behind them.
 #
@@ -82,6 +82,7 @@ expect() {
 OC=(-H "Content-Type: application/json")
 SLACK=(-H "Content-Type: application/x-www-form-urlencoded" -H "X-Slack-Request-Timestamp: 1700000000"
   -H "X-Slack-Signature: v0=$(printf 'cd%.0s' {1..32})")
+READER=(-H "Content-Type: application/json" -H "X-Payment-Reader: 11111111-2222-3333-4444-555555555555")
 
 echo "== the applicant host serves the form and nothing else"
 expect apply GET / 200 "upstream GET /form/apply-ose"
@@ -96,14 +97,20 @@ for p in /signin /setup /rest/settings /rest/login /api/v1/workflows /api/v1/doc
   expect apply GET "$p" 404
 done
 
-echo "== the admin host lets in the two webhooks, and n8n never sees the key"
+echo "== the admin host lets in the webhooks, and n8n never sees the key"
 expect admin POST "/webhook/oc-events?key=$KEY" 200 "upstream POST /webhook/oc-events auth= cookie=" -- "${OC[@]}"
 expect admin POST "/webhook/oc-events?key=$KEY&x=1" 200 "upstream POST /webhook/oc-events auth= cookie=" -- \
   "${OC[@]}" -H "Authorization: Bearer x" -H "Cookie: n8n-auth=x"
 expect admin POST /webhook/slack-interactions 200 "upstream POST /webhook/slack-interactions auth= cookie=" -- "${SLACK[@]}"
 expect admin POST "/webhook/slack-interactions?x=1" 200 "upstream POST /webhook/slack-interactions auth= cookie=" -- "${SLACK[@]}"
 
+expect admin POST "/webhook/payments-reader?x=1" 200 "upstream POST /webhook/payments-reader auth= cookie=" -- "${READER[@]}"
+
 echo "== and nothing else, with or without what opens the webhooks"
+expect admin POST /webhook/payments-reader 404 "" -- "${OC[@]}"
+expect admin GET /webhook/payments-reader 404 "" -- "${READER[@]}"
+expect admin POST /webhook/payments-reader 404 "" -- "${OC[@]}" -H "X-Payment-Reader: 1"
+expect apply POST /webhook/payments-reader 404 "" -- "${READER[@]}"
 for p in / /signin /setup /rest/settings /rest/login /rest/push /assets/index.js /webhook-test/oc-events \
   /webhook/x /webhook/oc-events/x /webhook/oc-events/ /webhook-waiting/1 /home/workflows /api/v1 /api/v1/workflows \
   /api/v1/openapi.yml /healthz /healthz/readiness /metrics /mcp/x /form/apply-ose /form-test/apply-ose /static/og_image.png; do

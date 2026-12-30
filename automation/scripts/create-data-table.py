@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Create the ose_applications data table on an n8n instance, or add the
-columns it is missing.
+"""Create the data tables on an n8n instance, or add the columns they are
+missing.
 
-The column list is read from the table in automation/docs/data-tables.md, so
-the document stays the one place that defines the table. A new instance needs
-the table before any workflow can run, because every data table node finds it
-by name.
+The column lists are read from the tables in automation/docs/data-tables.md, so
+the document stays the one place that defines them. A new instance needs the
+tables before any workflow can run, because every data table node finds its
+table by name.
 
 The script only adds. It never removes, renames or retypes a column, and a
 column on the instance that the document does not list is reported and left
@@ -27,7 +27,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-TABLE = "ose_applications"
+TABLES = ("ose_applications", "ose_payment_checks")
 DOC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                    "docs", "data-tables.md")
 TYPES = {"String": "string", "Number": "number", "Date": "date", "Boolean": "boolean"}
@@ -39,21 +39,21 @@ class ApiError(Exception):
     pass
 
 
-def documented_columns(path):
-    """The columns of the first table under '## `ose_applications`', in order."""
+def documented_columns(path, name=TABLES[0]):
+    """The columns of the first table under '## `<name>`', in order."""
     columns, in_section = [], False
     with open(path) as handle:
         for line in handle:
             if line.startswith("## "):
                 if in_section:
                     break
-                in_section = line.strip() == "## `%s`" % TABLE
+                in_section = line.strip() == "## `%s`" % name
                 continue
             match = ROW.match(line) if in_section else None
             if match:
                 columns.append({"name": match.group(1), "type": TYPES[match.group(2)]})
     if not columns:
-        sys.exit("error: no columns found for %s in %s" % (TABLE, path))
+        sys.exit("error: no columns found for %s in %s" % (name, path))
     return columns
 
 
@@ -106,14 +106,50 @@ def items(response):
     return (response or {}).get("data") or []
 
 
-def find_table(base, key):
+def find_table(base, key, name):
     # n8n refuses a filter with any reserved character left unescaped.
-    name_filter = urllib.parse.quote(json.dumps({"name": TABLE}, separators=(",", ":")), safe="")
+    name_filter = urllib.parse.quote(json.dumps({"name": name}, separators=(",", ":")), safe="")
     query = "limit=100&filter=" + name_filter
     for table in items(call(base, key, "GET", "/api/v1/data-tables?" + query)):
-        if table.get("name") == TABLE:
+        if table.get("name") == name:
             return table
     return None
+
+
+def bring_up_to_date(base, key, name, dry_run, mode):
+    wanted = documented_columns(DOC, name)
+    table = find_table(base, key, name)
+    if table is None:
+        print("%s does not exist on %s%s. It gets %d columns from %s"
+              % (name, base, mode, len(wanted), os.path.relpath(DOC)))
+        if not dry_run:
+            created = call(base, key, "POST", "/api/v1/data-tables",
+                           {"name": name, "columns": wanted})
+            print("created %s, id %s" % (name, (created or {}).get("id")))
+        return
+
+    existing = items(call(base, key, "GET",
+                          "/api/v1/data-tables/%s/columns" % table["id"]))
+    names = {column.get("name") for column in existing}
+    missing = [column for column in wanted if column["name"] not in names]
+    extra = sorted(names - {column["name"] for column in wanted})
+    print("%s exists on %s with %d columns%s" % (name, base, len(existing), mode))
+    for column in missing:
+        print("  missing  %s (%s)" % (column["name"], column["type"]))
+        if not dry_run:
+            call(base, key, "POST",
+                 "/api/v1/data-tables/%s/columns" % table["id"], column)
+            print("  added    %s" % column["name"])
+    for column in extra:
+        print("  not in the document, left alone: %s" % column)
+    types = {column.get("name"): column.get("type") for column in existing}
+    for column in wanted:
+        have = types.get(column["name"])
+        if have and have != column["type"]:
+            print("  type differs, left alone: %s is %s, the document says %s"
+                  % (column["name"], have, column["type"]))
+    if not missing:
+        print("every documented column is present")
 
 
 def main():
@@ -128,42 +164,10 @@ def main():
     if not base:
         sys.exit("error: set N8N_API_URL, for example https://{ADMIN_HOSTNAME}")
     key = read_key()
-    wanted = documented_columns(DOC)
     mode = " (dry run)" if args.dry_run else ""
-
     try:
-        table = find_table(base, key)
-        if table is None:
-            print("%s does not exist on %s%s. It gets %d columns from %s"
-                  % (TABLE, base, mode, len(wanted), os.path.relpath(DOC)))
-            if not args.dry_run:
-                created = call(base, key, "POST", "/api/v1/data-tables",
-                               {"name": TABLE, "columns": wanted})
-                print("created %s, id %s" % (TABLE, (created or {}).get("id")))
-            return 0
-
-        existing = items(call(base, key, "GET",
-                              "/api/v1/data-tables/%s/columns" % table["id"]))
-        names = {column.get("name") for column in existing}
-        missing = [column for column in wanted if column["name"] not in names]
-        extra = sorted(names - {column["name"] for column in wanted})
-        print("%s exists on %s with %d columns%s" % (TABLE, base, len(existing), mode))
-        for column in missing:
-            print("  missing  %s (%s)" % (column["name"], column["type"]))
-            if not args.dry_run:
-                call(base, key, "POST",
-                     "/api/v1/data-tables/%s/columns" % table["id"], column)
-                print("  added    %s" % column["name"])
-        for name in extra:
-            print("  not in the document, left alone: %s" % name)
-        types = {column.get("name"): column.get("type") for column in existing}
-        for column in wanted:
-            have = types.get(column["name"])
-            if have and have != column["type"]:
-                print("  type differs, left alone: %s is %s, the document says %s"
-                      % (column["name"], have, column["type"]))
-        if not missing:
-            print("every documented column is present")
+        for name in TABLES:
+            bring_up_to_date(base, key, name, args.dry_run, mode)
         return 0
     except ApiError as error:
         print("error: %s" % error, file=sys.stderr)

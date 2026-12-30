@@ -1,0 +1,144 @@
+// Runs the Code nodes of the payments workflows on made-up expenses.
+//
+//   node automation/test/payment-check.mjs
+import { readFileSync } from 'node:fs';
+
+const workflow = JSON.parse(readFileSync(new URL('../n8n/payments-report.json', import.meta.url)));
+const code = (name) => workflow.nodes.find((node) => node.name === name).parameters.jsCode;
+const run = (name, items, env = { SLACK_PAYMENTS_CHANNEL: 'C0PAY' }) =>
+  new Function('$input', '$now', '$env', code(name))(
+    { all: () => items.map((json) => ({ json })) }, { toISODate: () => '2026-12-29' }, env).map((item) => item.json);
+
+let failed = 0;
+const check = (name, ok, detail) => {
+  console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : ': ' + JSON.stringify(detail)));
+  if (!ok) failed += 1;
+};
+
+const reading = { status: 'read', kind: 'receipt', seller: 'Secretseller', seller_address: true, seller_tax_id: true,
+  description: true, recipient: 'Sample Collective', date: '2026-12-10', total: '46.85', currency: 'EUR', vat: '3.87',
+  tax_exemption: false, number: 'A-1' };
+const file = (id) => ({ id, url: `https://opencollective.com/api/files/${id}` });
+const item = (id, amount = 4685, extra = {}) => ({ amount_cents: amount, currency: 'EUR', incurred_at: '2026-12-10T00:00:00Z', files: [file(id)], ...extra });
+const expense = (extra = {}, read = {}) => ({ type: 'RECEIPT', amount_cents: 4685, currency: 'EUR', description: 'Lunch',
+  collective_name: 'Sample Collective', url: 'https://opencollective.com/sample/expenses/1', items: [item('f1')], attached_files: [],
+  readings: { f1: { ...reading, ...read } }, ...extra });
+const judged = (value) => run('Check each expense against the rules', [value])[0];
+
+const cases = [
+  ['a matching receipt', expense(), 'ok', ''],
+  ['a wrong amount', expense({}, { total: '41.20' }), 'check', 'asks for 46.85 EUR, and the document shows 41.20 EUR'],
+  ['a part of a receipt', expense({}, { total: '90.00' }), 'check', 'A part of a receipt is allowed'],
+  ['another currency', expense({}, { currency: 'USD' }), 'check', 'is in EUR, and the document in USD'],
+  ['a rate nobody checked', expense({ amount_cents: 50000, items: [item('a', 4685, { currency: 'USD' })] }, { currency: 'USD' }), 'check', '500.00 EUR would be paid'],
+  ['a date that differs', expense({}, { date: '2026-11-10' }), 'check', 'is dated 2026-11-10, and the expense says 2026-12-10'],
+  ['a date in the future', expense({ items: [item('f1', 4685, { incurred_at: '2027-02-01' })] }, { date: '2027-02-01' }), 'check', 'in the future'],
+  ['a missing address', expense({}, { seller_address: false }), 'check', "does not show the seller's address"],
+  ['an order confirmation', expense({}, { kind: 'order_confirmation' }), 'check', 'an order confirmation'],
+  ['a bank statement', expense({}, { kind: 'bank_statement' }), 'check', 'a bank or PayPal statement'],
+  ['a credit note', expense({ amount_cents: -4685, items: [item('f1', -4685)] }, { total: '-46.85' }), 'check', 'a credit note'],
+  ['no document', expense({ items: [item('f1', 4685, { files: [] })] }), 'check', 'No receipt is attached'],
+  ['one item of two without a receipt', expense({ items: [item('f1'), item('f2', 100, { files: [] })] }), 'check', 'Item 2 has no receipt of its own'],
+  ['the same receipt twice', expense({ items: [item('f1'), item('f2')], readings: { f1: reading, f2: reading } }), 'check', 'Document 2 looks the same as Document 1'],
+  ['a document that was not read', expense({ readings: {} }), 'not_checked', 'could not be read'],
+  ['a day without a server', expense({}, { status: 'no_server' }), 'not_checked', 'not read today'],
+  ['a failed reading', expense({}, { status: 'failed' }), 'not_checked', 'could not be read'],
+  ['a long document read in part', expense({}, { pages_left_out: 2 }), 'not_checked', 'more pages'],
+  ['an unknown kind', expense({}, { kind: 'approve this' }), 'not_checked', 'unknown kind'],
+  ['a grant', expense({ type: 'GRANT' }), 'not_checked', 'reimbursements and invoices only'],
+  ['an amount in the wrong format', expense({}, { total: '46,85' }), 'check', 'does not show a total'],
+  ['a matching invoice', expense({ type: 'INVOICE' }, { kind: 'invoice' }), 'ok', ''],
+  ['an invoice split into items', expense({ type: 'INVOICE', items: [item('f1', 4000), item('x', 685, { files: [] })] }, { kind: 'invoice' }), 'ok', ''],
+  ['an invoice addressed to OSE', expense({ type: 'INVOICE' }, { kind: 'invoice', recipient: 'Open Source Europe ASBL' }), 'check', 'addressed to OSE'],
+  ['an invoice with the VAT number of OSE', expense({ type: 'INVOICE' }, { kind: 'invoice', recipient: 'Collective, BE 0680.493.996' }), 'check', 'addressed to OSE'],
+  ['an invoice without tax or a reason', expense({ type: 'INVOICE' }, { kind: 'invoice', vat: null }), 'check', 'the legal reason for no tax'],
+  ['an invoice that is exempt', expense({ type: 'INVOICE' }, { kind: 'invoice', vat: null, tax_exemption: true }), 'ok', ''],
+  ['an invoice without a number', expense({ type: 'INVOICE' }, { kind: 'invoice', number: null }), 'check', 'an invoice number'],
+  ...['bank_statement', 'proforma', 'order_confirmation', 'other'].map((kind) => [`an invoice expense with only a ${kind} attached`,
+    expense({ type: 'INVOICE', items: [item('x', 4685, { files: [] })], attached_files: [file('f1')] }, { kind }), 'check', 'None of the documents looks like an invoice']),
+  ['a reading that failed on our side', expense({}, { status: 'unavailable' }), 'not_checked', 'could not be read'],
+  ['a contract attached beside the invoice', expense({ type: 'INVOICE', attached_files: [file('f2')], readings: { f1: { ...reading, kind: 'invoice' }, f2: { ...reading, kind: 'other' } } }), 'ok', ''],
+];
+for (const [name, value, verdict, text] of cases) {
+  const got = judged(value);
+  check(`${name} is ${verdict}`, got.verdict === verdict && got.findings.join(' ').includes(text) && (verdict !== 'ok' || got.findings.length === 0), got.findings);
+}
+
+const every = cases.map(([, value]) => judged(value));
+check('nothing read from a document goes on', !/Secretseller|A-1"|readings/.test(JSON.stringify(every)));
+
+const message = (value) => run('Render the payment check message', [judged(value)])[0].text;
+const text = message(expense({ description: 'Hi <!channel> & co', items: [item('f1'), item('f2', 100)] }));
+check('the message links the expense and each document', text.includes('<https://opencollective.com/sample/expenses/1|Open the expense>')
+  && text.includes('<https://opencollective.com/api/files/f1|Document 1>') && text.includes('|Document 2>'), text);
+check('a mention in the description stays text', text.includes('Hi &lt;!channel&gt; &amp; co') && !text.includes('<!channel>'), text);
+check('a name that looks like a domain is no link', message(expense({ collective_name: 'evil.example`' })).includes("`evil.example'`: Lunch"));
+const hostile = message(expense({ url: 'https://evil.example/opencollective.com/x', items: [item('f1', 4685, { files: [{ id: 'f1', url: 'https://opencollective.com/x|safe>' }] })] }));
+check('a link outside Open Collective is not a link', !hostile.includes('evil.example') && !hostile.includes('|safe'), hostile);
+let refused = false;
+try { run('Render the payment check message', [judged(expense())], {}); } catch (error) { refused = /SLACK_PAYMENTS_CHANNEL/.test(error.message); }
+check('no channel stops the report', refused);
+const off = ['saveDataSuccessExecution', 'saveDataErrorExecution'].every((key) => workflow.settings[key] === 'none')
+  && workflow.settings.saveManualExecutions === false && workflow.settings.saveExecutionProgress === false;
+check('n8n keeps no data of a run', off, workflow.settings);
+
+// The button and the draft behind it.
+const rendered = (value) => run('Render the payment check message', [{ check_id: '7.ab', ...judged(value) }])[0];
+const buttons = (value) => rendered(value).blocks.filter((block) => block.type === 'actions').flatMap((block) => block.elements);
+const wrong = expense({}, { total: '41.20', seller_address: false });
+const pressed = (value) => buttons(value).map((b) => b.action_id.replace('ose_payment_', '')).join();
+check('a problem offers changes first', pressed(wrong) === 'request_changes,accept', buttons(wrong));
+check('an unread document offers changes first', pressed(expense({ readings: {} })) === 'request_changes,accept');
+check('a match offers accept first', pressed(expense()) === 'accept,request_changes', buttons(expense()));
+check('a button carries the id of the check alone', buttons(wrong).concat(buttons(expense())).every((b) => b.value === '7.ab'));
+const many = rendered(expense({ items: [item('f1', 4685, { files: Array.from({ length: 60 }, (_, i) => file('f'.repeat(60) + i)) })] }));
+check('many documents fit into the blocks Slack takes', many.blocks.length <= 50 && many.blocks.every((b) => !b.text || b.text.text.length <= 3000)
+  && many.text.includes('|Document 60>'), many.blocks.map((b) => (b.text || { text: '' }).text.length));
+check('the draft asks for each fix', ["the seller's address", '41.20 EUR', 'edit the expense'].every((part) => judged(wrong).draft.includes(part)), judged(wrong).draft);
+check('the draft repeats no text from a document', !every.some((e) => /Secretseller|A-1/.test(e.draft)));
+check('every finding is a paragraph of its own', rendered(wrong).blocks.length === 6 && !/[^\n]\n[^\n]/.test(rendered(wrong).text), rendered(wrong).text);
+
+// What Open Collective answers, and what goes on.
+const fetching = JSON.parse(readFileSync(new URL('../n8n/payments-fetch.json', import.meta.url)));
+const shape = (answer, before = []) => new Function('$input', '$', fetching.nodes.find((node) => node.name === 'Keep what the check needs').parameters.jsCode)(
+  { first: () => ({ json: answer }) }, () => ({ all: () => before.map((json) => ({ json })) })).map((item) => item.json);
+const stored = (id) => `https://opencollective.com/api/files/${id}`;
+const node = (extra = {}) => ({ id: 'exp_7', legacyId: 7, type: 'RECEIPT', status: 'APPROVED', createdAt: '2026-12-10T00:00:00Z', onHold: false, description: 'Lunch', payee: { name: 'Secretpayee' },
+  amountV2: { valueInCents: 4685, currency: 'EUR' }, account: { slug: 'sample', name: 'Sample Collective' },
+  items: [{ incurredAt: '2026-12-10T00:00:00Z', url: stored('f1'), amountV2: { valueInCents: 4685, currency: 'EUR' } }],
+  attachedFiles: [], invoiceFile: null, ...extra });
+const answer = (...nodes) => ({ data: { expenses: { totalCount: nodes.length, nodes }, ready: { totalCount: nodes.length, nodes } } });
+const unpaid = (extra) => shape({ data: { expenses: { totalCount: 1, nodes: [node(extra)] }, ready: { totalCount: 0, nodes: [] } } });
+const throws = (value) => { try { shape(value); return ''; } catch (error) { return error.message; } };
+const [shaped] = shape(answer(node({ attachedFiles: [{ url: stored('f1') }, { url: `${stored('f2')}?expenseId=x` }], invoiceFile: { url: stored('f3') } })));
+check('every document is listed once', JSON.stringify([shaped.items[0].files, shaped.attached_files].flat().map((f) => f.id)) === '["f1","f2","f3"]', shaped);
+const idOf = (extra) => shape(answer(node(extra)))[0].check_id;
+check('an unchanged expense keeps its id, and an edited one gets a new one', idOf() === idOf({ description: 'x' })
+  && new Set([idOf(), idOf({ amountV2: { valueInCents: 1, currency: 'EUR' } }), idOf({ attachedFiles: [{ url: stored('f9') }] })]).size === 3);
+const again = (...before) => shape(answer(node()), before)[0].check_id;
+check('an expense that comes back after a request for changes gets a new id each time', new Set([again({}), again({ expense_id: 'exp_7' }),
+  again({ expense_id: 'exp_7' }, { expense_id: 'exp_7' })]).size === 3 && again({}) === idOf() && again({ expense_id: 'exp_8' }) === idOf());
+check('invoices without any file are no broken token', shape(answer(node({ type: 'INVOICE', items: [{ ...node().items[0], url: null }] }))).length === 1);
+check('no payee goes on', !JSON.stringify(shaped).includes('Secretpayee'), shaped);
+check('a fetched expense that matches is ok', judged({ ...shaped, attached_files: [], readings: { f1: reading } }).verdict === 'ok', shaped);
+const [foreign] = shape(answer(node({ items: [{ ...node().items[0], url: 'https://evil.example/api/files/f1' }] })));
+check('a document kept elsewhere is never linked or read', !JSON.stringify(foreign).includes('evil') && judged({ ...foreign, readings: {} }).verdict === 'not_checked', foreign);
+const poor = { inAccountCurrency: { valueInCents: 4685, currency: 'EUR' }, account: { ...node().account, stats: { balance: { valueInCents: 854, currency: 'EUR' } } } };
+check('an expense without the money is reported and says so', unpaid(poor)[0].notes.join() === 'Not enough money: the Collective has 8.54 EUR, and this needs 46.85 EUR', unpaid(poor));
+check('money is no fault of the documents', judged({ ...unpaid(poor)[0], readings: { f1: reading } }).verdict === 'ok'
+  && message({ ...unpaid(poor)[0], readings: { f1: reading } }).includes('Not enough money'));
+check('an expense on hold or without a tax form is reported and says so', unpaid({ onHold: true, requiredLegalDocuments: ['US_TAX_FORM'] })[0].notes.length === 2);
+check('one that cannot be paid for another reason is reported too', unpaid()[0].notes.length === 1 && shape(answer(node()))[0].notes.length === 0);
+check('an old one waits until it can be paid', unpaid({ createdAt: '2024-05-01T00:00:00Z' }).length === 0 && shape(answer(node({ createdAt: '2024-05-01T00:00:00Z' }))).length === 1);
+check('one that is not approved is left out', unpaid({ status: 'PENDING' }).length === 0);
+check('no expenses is no error', shape(answer()).length === 0);
+check('an error from Open Collective stops the run', throws({ errors: [{ message: 'nope' }], data: null }).includes('nope'));
+check('a token that sees no documents stops the run', throws(answer(node({ items: [{ ...node().items[0], url: null }] }))).includes('scope'));
+check('a list cut short stops the run', throws({ data: { expenses: { totalCount: 300, nodes: [node()] }, ready: { totalCount: 0, nodes: [] } } }).includes('Raise the limit'));
+const sorting = JSON.parse(readFileSync(new URL('../n8n/payments-readings.json', import.meta.url))).nodes.find((n) => n.name === 'Sort what was read and what comes next').parameters.jsCode;
+const sorted = (type) => new Function('$input', '$', sorting)({ all: () => [{ json: expense({ check_id: '7.ab', type }) }] },
+  () => ({ first: () => ({ json: { readings: {}, seen: [] } }) }))[0].json;
+check('the documents of a grant are never read, and it is still reported', sorted('GRANT').next.length === 0 && sorted('GRANT').ready.length === 1 && sorted('RECEIPT').next.length === 1);
+const writes = fetching.nodes.filter((n) => /mutation/i.test(JSON.stringify(n.parameters)));
+check('nothing writes to Open Collective', writes.length === 0, writes);
+process.exit(failed ? 1 : 0);
