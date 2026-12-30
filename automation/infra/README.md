@@ -1689,7 +1689,9 @@ apply 3b and apply 6 screen the admins of each Collective that applies against t
 sanctions lists through the OpenSanctions matching API, with the credential
 `opensanctions-api`. `payments 4` screens the payee of each expense with it. Each request sends legal names, or a
 payee's display name when no legal name is set, and nothing else. Screening counts as commercial use under the OpenSanctions
-licence, so the account needs paid credits: one credit for each admin and for each payee screened.
+licence, so the account needs paid credits: one credit for each admin, and for each expense
+one credit, or two when the payee is an individual, because a personal profile can carry a
+company's name.
 A request that fails costs nothing.
 
 1. Create an account on opensanctions.org with an OSE address, and buy
