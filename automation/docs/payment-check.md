@@ -25,6 +25,9 @@ Fixed rules, not the AI, then compare these fields with the expense and with
 [OSE's rules for expenses](https://www.opensourceeurope.org/docs/how-it-works/expenses/).
 The result goes to OSE's reviewers in Slack, with links to the expense and its documents.
 
+The rules also compare the payee's name with the sanctions lists, through the service
+OpenSanctions. The AI has no part in that.
+
 The AI can misread a document, so its result is only a hint. The reviewer opens the document
 and decides. When something is missing, the reviewer can edit and send a drafted request for
 changes. The fixed rules write that draft, and nothing is sent until a person sends it. The
@@ -45,6 +48,17 @@ listed above pass through n8n, which removes them within minutes. Slack and
 [OSE's own table](data-tables.md#ose_payment_checks) keep the expense's title, the Collective,
 the amount, and what was found, such as a missing date or a different total. They do not
 repeat a name, an address, or a tax number from the document.
+
+## What happens to the payee's name
+
+OSE may not pay a person or company on a sanctions list. For each expense, n8n reads the
+payee's legal name from Open Collective and sends it to OpenSanctions over an encrypted
+connection. It sends the display name when no legal name is set. It sends nothing else: no
+address, country, bank account, amount, or document.
+
+A match is only a similar name, so a person compares the two before a payment. The payee's
+name is not kept in n8n, in OSE's table, or in Slack. A message about a possible match shows
+the listed entry, which OpenSanctions publishes. The table keeps only the result.
 
 ## How the document is protected on the server
 

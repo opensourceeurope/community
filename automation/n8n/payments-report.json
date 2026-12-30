@@ -28,8 +28,8 @@
       }
     },
     {
-      "id": "71516835-30b1-5c3a-b4bd-edd26e3c714c",
-      "name": "Render the payment check message",
+      "id": "1bb422ac-3b7f-5b68-b5bf-06fceeee8444",
+      "name": "List the payees to screen",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -37,7 +37,124 @@
         0
       ],
       "parameters": {
-        "jsCode": "// One Slack message for each checked expense, for a person to review. It links the expense\n// and every document, so the reviewer opens both from Slack. Open Collective shows a\n// document only to somebody it lets see the expense, so the link gives nothing away.\n//\n// Text from Open Collective is written by the person who submitted the expense, so it is\n// escaped: & first, then < and >, or Slack would read a mention or a masked link in it. A\n// link is used only when it is an https address on Open Collective, for the same reason.\nconst escapeSlack = (value) => String(value === null || value === undefined ? '' : value)\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\nconst link = (url, label) => (/^https:\\/\\/([a-z0-9-]+\\.)*opencollective\\.com\\/[^\\s<>|]*$/i.test(String(url || ''))\n  ? '<' + String(url).replace(/&/g, '&amp;') + '|' + label + '>'\n  : label + ' (no link)');\nconst short = (text, length) => {\n  const flat = String(text || '').replace(/\\s+/g, ' ').trim();\n  return flat.length > length ? flat.slice(0, length - 1) + '…' : flat;\n};\n// Slack turns a name with a dot in it into a link to that domain, but not in a code span.\nconst code = (text) => '`' + (escapeSlack(text).replace(/`/g, \"'\") || '-') + '`';\nconst HEAD = {\n  ok: ':white_check_mark: *Matches the rules*',\n  check: ':warning: *Needs a look*',\n  not_checked: ':grey_question: *Not checked*',\n};\nconst TYPE = { RECEIPT: 'Reimbursement', INVOICE: 'Invoice', GRANT: 'Grant' };\n\nconst channel = String($env.SLACK_PAYMENTS_CHANNEL || '').trim();\nif (!channel) throw new Error('SLACK_PAYMENTS_CHANNEL is empty, so there is no channel to report payments to');\n\nreturn $input.all().map((item) => {\n  const e = item.json;\n  const files = (e.items || []).flatMap((i) => i.files || []).concat(e.attached_files || []);\n  const amount = (Number(e.amount_cents) / 100).toFixed(2) + ' ' + escapeSlack(e.currency);\n  // One block for each paragraph, so the message has air between its lines.\n  const paragraphs = [\n    (HEAD[e.verdict] || HEAD.not_checked) + ' · ' + (TYPE[e.type] || 'Expense') + ' · *' + amount + '*',\n    code(short(e.collective_name, 80)) + ': ' + escapeSlack(short(e.description, 120)),\n  ];\n  (e.notes || []).forEach((note) => paragraphs.push(':information_source: ' + escapeSlack(note)));\n  (e.findings || []).slice(0, 12).forEach((finding) => paragraphs.push('• ' + escapeSlack(finding)));\n  if ((e.findings || []).length > 12) paragraphs.push('• and ' + (e.findings.length - 12) + ' more');\n  // Slack refuses a block of more than 3,000 characters, so many links take several blocks.\n  const links = [link(e.url, 'Open the expense')].concat(files.map((file, i) => link(file.url, 'Document ' + (i + 1))));\n  for (let i = 0; i < links.length; i += 15) paragraphs.push(links.slice(i, i + 15).join('  ·  '));\n  const blocks = paragraphs.map((text) => ({ type: 'section', text: { type: 'mrkdwn', text, verbatim: true } }));\n  // Both buttons are on every message, because the check can be wrong either way. What a\n  // person presses, next to the verdict, also shows how often the check is right. A button\n  // carries the check's id and nothing else. Each opens a dialog, and nothing goes to\n  // Open Collective before a person has confirmed it. Mark as paid only records it, and sends no money.\n  const button = (action_id, label, style) => ({ type: 'button', action_id, ...(style ? { style } : {}),\n    value: String(e.check_id), text: { type: 'plain_text', text: label } });\n  const paid = button('ose_payment_paid', 'Mark as paid…', e.verdict === 'ok' ? 'primary' : '');\n  // Highlighted only when there is a draft to send.\n  const change = button('ose_payment_request_changes', 'Request changes…', e.verdict !== 'ok' && e.draft ? 'primary' : '');\n  blocks.push({ type: 'actions', block_id: 'ose_payment', elements: e.verdict === 'ok' ? [paid, change] : [change, paid] });\n  return { json: { ...e, channel, text: paragraphs.join('\\n\\n'), blocks } };\n});"
+        "jsCode": "// The payees to screen against the sanctions lists, up to 50 expenses in one request. The\n// first field tells whether the token may read legal names at all: it answers null for\n// everybody without the `account` scope, which would look like payees who set none.\nconst PER_REQUEST = 50;\nconst expenses = $input.all().map((item) => item.json);\nconst out = [];\nfor (let i = 0; i < expenses.length; i += PER_REQUEST) {\n  const ids = expenses.slice(i, i + PER_REQUEST).map((e) => String(e.expense_id));\n  const variables = { h: 'europe' };\n  ids.forEach((id, n) => { variables['e' + n] = { id }; });\n  const query = 'query($h:String, ' + ids.map((_, n) => '$e' + n + ':ExpenseReferenceInput').join(', ') + '){ host: account(slug:$h){ legalName } '\n    + ids.map((_, n) => 'e' + n + ': expense(expense:$e' + n + '){ id payee{ type name legalName } }').join(' ') + ' }';\n  out.push({ json: { ids, body: { query, variables } } });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "e96b262b-3ee9-5285-a8eb-37d6ff3a8757",
+      "name": "Ask for each payee's legal name",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.opencollective.com/graphql/v2",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "ose-automation/1.0 (n8n; payments 4)"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "INAPKUtNecluXues",
+          "name": "oc-expenses"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "Needs the scopes expenses and account. Open Collective shows a payee's legal name to a host admin only through an expense."
+    },
+    {
+      "id": "12a41a72-214f-5298-b501-956c81ea802f",
+      "name": "Build the payee screening request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Builds the OpenSanctions request: the name of each payee and nothing else, each name once,\n// because every query costs a credit. Execution data of this workflow is never saved, and\n// no name goes further than the node that reads the answer.\n//\n// `who` says for each expense which query is its payee's, or why there is none.\n// --- sanctions screening helpers: spelled the same in apply 3b and apply 6 ---\n// SHA-256 in plain JavaScript, because a Code node has no crypto. The round constants\n// are the fractional parts of the cube roots of the first 64 primes, and the start\n// values those of the square roots of the first 8, as the standard defines them.\nconst sha256Hex = (text) => {\n  const primes = [];\n  for (let n = 2; primes.length < 64; n += 1) if (primes.every((p) => n % p !== 0)) primes.push(n);\n  const frac = (x) => Math.floor((x - Math.floor(x)) * 0x100000000) >>> 0;\n  const K = primes.map((p) => frac(Math.cbrt(p)));\n  const H = primes.slice(0, 8).map((p) => frac(Math.sqrt(p)));\n  const data = new TextEncoder().encode(String(text));\n  const padded = new Uint8Array(((data.length + 9 + 63) >> 6) << 6);\n  padded.set(data);\n  padded[data.length] = 0x80;\n  const view = new DataView(padded.buffer);\n  view.setUint32(padded.length - 8, Math.floor(data.length / 0x20000000));\n  view.setUint32(padded.length - 4, (data.length * 8) >>> 0);\n  const rotr = (x, n) => (x >>> n) | (x << (32 - n));\n  const w = new Uint32Array(64);\n  for (let offset = 0; offset < padded.length; offset += 64) {\n    for (let i = 0; i < 16; i += 1) w[i] = view.getUint32(offset + i * 4);\n    for (let i = 16; i < 64; i += 1) {\n      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);\n      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);\n      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;\n    }\n    let a = H[0]; let b = H[1]; let c = H[2]; let d = H[3];\n    let e = H[4]; let f = H[5]; let g = H[6]; let h = H[7];\n    for (let i = 0; i < 64; i += 1) {\n      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;\n      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;\n      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;\n    }\n    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;\n    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;\n  }\n  return H.map((x) => x.toString(16).padStart(8, '0')).join('');\n};\n// A legal name as it is compared: Unicode NFKC, lower case, runs of spaces as one.\nconst normaliseName = (name) => String(name || '').normalize('NFKC').toLowerCase().replace(/\\s+/g, ' ').trim();\n// What a screen of one admin depended on, without the name itself.\nconst screeningFingerprint = (legalName) => sha256Hex(normaliseName(legalName));\n// One OpenSanctions query per admin: the legal name alone. A person is a Person, anything\n// else a LegalEntity. No country is sent: the applicant chooses it on the form, and\n// OpenSanctions lowers the score of a listing in another country, so a country could hide\n// a match and never reveal one.\nconst screeningQuery = (admin) => ({\n  schema: admin.type === 'INDIVIDUAL' ? 'Person' : 'LegalEntity',\n  properties: { name: [String(admin.legalName).trim()] },\n});\n// What a reviewer needs to tell a listed entry apart without opening it, all of it from\n// the listing. The caption is one of the entry's names, and the screen may have matched\n// another, so up to five other names and aliases come along, the ones sharing the most\n// words with the query first, since the closest name says why it matched. Only listed\n// names are kept, never the query. Names are compared without case, accents, or the\n// German umlaut spelled out, so Müller, MULLER and Mueller count once. The birth date and\n// place come along too, because they rule out most namesakes at a glance. Every listed\n// value is one line of at most 80 characters, so a long one cannot break the reply.\nconst listedValues = (result, key) => {\n  const values = ((result && result.properties) || {})[key];\n  return (Array.isArray(values) ? values : []).filter((value) => typeof value === 'string')\n    .map((value) => value.replace(/\\s+/g, ' ').trim())\n    .filter(Boolean)\n    .map((value) => (value.length > 80 ? `${value.slice(0, 79)}…` : value));\n};\nconst foldName = (name) => normaliseName(name).replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')\n  .replace(/ß/g, 'ss').replace(/ø/g, 'o').replace(/ł/g, 'l').replace(/ı/g, 'i')\n  .normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')\n  .replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u');\nconst nameWords = (name) => foldName(name).split(/[^\\p{L}\\p{N}]+/u).filter(Boolean);\nconst otherListedNames = (result, queryName) => {\n  const asked = new Set(nameWords(queryName));\n  const seen = new Set([foldName(result.caption)]);\n  return listedValues(result, 'name').concat(listedValues(result, 'alias'))\n    .filter((name) => {\n      const key = foldName(name);\n      if (!key || seen.has(key)) return false;\n      seen.add(key);\n      return true;\n    })\n    .map((name, order) => ({ name, order, shared: nameWords(name).filter((word) => asked.has(word)).length }))\n    .sort((a, b) => b.shared - a.shared || a.order - b.order)\n    .slice(0, 5)\n    .map((one) => one.name);\n};\nconst listedBirth = (result) => {\n  const dates = [...new Set(listedValues(result, 'birthDate'))].sort();\n  const place = listedValues(result, 'birthPlace')[0] || '';\n  const more = dates.length > 2 ? ` (and ${dates.length - 2} more date${dates.length === 3 ? '' : 's'})` : '';\n  return [dates.length ? `born ${dates.slice(0, 2).join(' or ')}${more}` : (place ? 'born' : ''), place ? `in ${place}` : '']\n    .filter(Boolean).join(' ');\n};\n// Reads OpenSanctions' answer to the queries named in queryAdmins, query key to admin\n// slug, with queries the request sent, so the listed names closest to it come first.\n// Every admin needs its own answer with status 200, or the whole screen failed:\n// a missing answer never reads as clear. A result counts as a possible match when\n// OpenSanctions says match, which means its score reached the threshold in the request.\nconst readScreening = (answer, queryAdmins, queries) => {\n  const failed = (reason, refused) => ({ check: 'failed', reason, refused: !!refused, matches: [] });\n  if (!answer || typeof answer !== 'object') return failed('OpenSanctions gave no answer');\n  if (answer.error) {\n    const error = answer.error || {};\n    // Only the status code is kept: an error body can echo the query, legal name included.\n    const message = String(error.message || error.description || error || '');\n    const code = (`${error.httpCode || error.status || ''} ${message}`.match(/\\b([1-5]\\d\\d)\\b/) || [])[1];\n    return failed(code ? `OpenSanctions refused the request (HTTP ${code})` : 'OpenSanctions could not be reached',\n      ['401', '402', '403', '429'].includes(code));\n  }\n  const responses = answer.responses;\n  if (!responses || typeof responses !== 'object') return failed('OpenSanctions answered without results');\n  const matches = [];\n  const keys = Object.keys(queryAdmins);\n  for (let i = 0; i < keys.length; i += 1) {\n    const one = responses[keys[i]];\n    if (!one || Number(one.status === undefined ? 200 : one.status) !== 200 || !Array.isArray(one.results)) {\n      return failed('OpenSanctions gave no result for one of the admins');\n    }\n    one.results.filter((result) => result && result.match === true).forEach((result) => matches.push({\n      admin: queryAdmins[keys[i]],\n      entity_id: String(result.id || ''),\n      caption: String(result.caption || ''),\n      also_listed_as: otherListedNames(result, (((((queries || {})[keys[i]] || {}).properties || {}).name || [])[0]) || ''),\n      born: listedBirth(result),\n      datasets: Array.isArray(result.datasets) ? result.datasets.map(String) : [],\n      score: Math.round(Number(result.score || 0) * 100) / 100,\n    }));\n  }\n  return { check: matches.length ? 'possible_match' : 'clear', reason: '', refused: false, matches };\n};\nconst parseJson = (text, fallback) => {\n  try {\n    const value = JSON.parse(text);\n    return value === null || value === undefined ? fallback : value;\n  } catch (error) {\n    return fallback;\n  }\n};\n// The possible matches no clearance covers. A clearance covers a match only for the same\n// admin, the same listed entry, and the same fingerprint, so an edited legal name needs\n// a new one.\nconst unclearedMatches = (matches, clearances, fingerprints) => (Array.isArray(matches) ? matches : [])\n  .filter((match) => !(Array.isArray(clearances) ? clearances : []).some((clearance) => clearance\n    && clearance.admin === match.admin && clearance.entity_id === match.entity_id\n    && !!clearance.fingerprint && clearance.fingerprint === fingerprints[match.admin]));\n// --- end of the sanctions screening helpers ---\n// These act for a legal entity of their own, or for themselves. A Collective, a Fund, a\n// Project or an Event has no legal name to set.\nconst NEEDS_LEGAL_NAME = ['INDIVIDUAL', 'ORGANIZATION'];\nconst asked = $('List the payees to screen').all();\nreturn $input.all().map((item, i) => {\n  const { ids } = asked[i].json;\n  const answer = item.json || {};\n  const data = answer.data || {};\n  const readable = !!String((data.host || {}).legalName || '').trim();\n  const queries = {};\n  const queryAdmins = {};\n  const keys = new Map();\n  const who = {};\n  ids.forEach((id, n) => {\n    const expense = data['e' + n];\n    const payee = expense && String(expense.id) === id ? expense.payee : null;\n    if (!readable) {\n      who[id] = { problem: data.host ? 'the Open Collective token cannot read legal names' : 'Open Collective did not answer' };\n      return;\n    }\n    const legal = String((payee || {}).legalName || '').trim();\n    const name = legal || String((payee || {}).name || '').trim();\n    if (!name) {\n      who[id] = { problem: 'Open Collective gave no name' };\n      return;\n    }\n    const type = payee.type === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'OTHER';\n    const same = type + ' ' + normaliseName(name);\n    if (!keys.has(same)) {\n      const key = 'q' + keys.size;\n      keys.set(same, key);\n      queries[key] = screeningQuery({ type, legalName: name });\n      queryAdmins[key] = key;\n    }\n    who[id] = { query: keys.get(same), no_legal_name: !legal && NEEDS_LEGAL_NAME.includes(payee.type) };\n  });\n  return { json: { state: keys.size ? 'screen' : 'none', request: { queries }, queryAdmins, who } };\n});"
+      }
+    },
+    {
+      "id": "48d46532-19a8-5f26-8741-7188f9ead143",
+      "name": "Screen the payees on OpenSanctions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.opensanctions.org/match/sanctions?algorithm=best&threshold=0.7&limit=5",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "ose-automation/1.0 (n8n; payments 4)"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ queries: $json.state === 'screen' ? $json.request.queries : {} }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "3zXSltbWzjtLUDsS",
+          "name": "opensanctions-api"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "POST, so no name lands in a URL log. The body is the queries alone: one name per payee. With nobody to screen it sends no query, which OpenSanctions refuses with a 400 and charges nothing for."
+    },
+    {
+      "id": "b87f1afa-3af5-564f-ad1c-6e3584d885bf",
+      "name": "Add what the sanctions screen found",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Adds what the sanctions screen found to each expense. A match is only a similar name, so a\n// person compares. A payee who could not be screened is never `ok`: a missing answer is not\n// a clear one. The payee's own name stops here. What goes on is the listed entry, which\n// OpenSanctions publishes, and the table keeps only the result.\n// --- sanctions screening helpers: spelled the same in apply 3b and apply 6 ---\n// SHA-256 in plain JavaScript, because a Code node has no crypto. The round constants\n// are the fractional parts of the cube roots of the first 64 primes, and the start\n// values those of the square roots of the first 8, as the standard defines them.\nconst sha256Hex = (text) => {\n  const primes = [];\n  for (let n = 2; primes.length < 64; n += 1) if (primes.every((p) => n % p !== 0)) primes.push(n);\n  const frac = (x) => Math.floor((x - Math.floor(x)) * 0x100000000) >>> 0;\n  const K = primes.map((p) => frac(Math.cbrt(p)));\n  const H = primes.slice(0, 8).map((p) => frac(Math.sqrt(p)));\n  const data = new TextEncoder().encode(String(text));\n  const padded = new Uint8Array(((data.length + 9 + 63) >> 6) << 6);\n  padded.set(data);\n  padded[data.length] = 0x80;\n  const view = new DataView(padded.buffer);\n  view.setUint32(padded.length - 8, Math.floor(data.length / 0x20000000));\n  view.setUint32(padded.length - 4, (data.length * 8) >>> 0);\n  const rotr = (x, n) => (x >>> n) | (x << (32 - n));\n  const w = new Uint32Array(64);\n  for (let offset = 0; offset < padded.length; offset += 64) {\n    for (let i = 0; i < 16; i += 1) w[i] = view.getUint32(offset + i * 4);\n    for (let i = 16; i < 64; i += 1) {\n      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);\n      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);\n      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;\n    }\n    let a = H[0]; let b = H[1]; let c = H[2]; let d = H[3];\n    let e = H[4]; let f = H[5]; let g = H[6]; let h = H[7];\n    for (let i = 0; i < 64; i += 1) {\n      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0;\n      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;\n      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;\n    }\n    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;\n    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;\n  }\n  return H.map((x) => x.toString(16).padStart(8, '0')).join('');\n};\n// A legal name as it is compared: Unicode NFKC, lower case, runs of spaces as one.\nconst normaliseName = (name) => String(name || '').normalize('NFKC').toLowerCase().replace(/\\s+/g, ' ').trim();\n// What a screen of one admin depended on, without the name itself.\nconst screeningFingerprint = (legalName) => sha256Hex(normaliseName(legalName));\n// One OpenSanctions query per admin: the legal name alone. A person is a Person, anything\n// else a LegalEntity. No country is sent: the applicant chooses it on the form, and\n// OpenSanctions lowers the score of a listing in another country, so a country could hide\n// a match and never reveal one.\nconst screeningQuery = (admin) => ({\n  schema: admin.type === 'INDIVIDUAL' ? 'Person' : 'LegalEntity',\n  properties: { name: [String(admin.legalName).trim()] },\n});\n// What a reviewer needs to tell a listed entry apart without opening it, all of it from\n// the listing. The caption is one of the entry's names, and the screen may have matched\n// another, so up to five other names and aliases come along, the ones sharing the most\n// words with the query first, since the closest name says why it matched. Only listed\n// names are kept, never the query. Names are compared without case, accents, or the\n// German umlaut spelled out, so Müller, MULLER and Mueller count once. The birth date and\n// place come along too, because they rule out most namesakes at a glance. Every listed\n// value is one line of at most 80 characters, so a long one cannot break the reply.\nconst listedValues = (result, key) => {\n  const values = ((result && result.properties) || {})[key];\n  return (Array.isArray(values) ? values : []).filter((value) => typeof value === 'string')\n    .map((value) => value.replace(/\\s+/g, ' ').trim())\n    .filter(Boolean)\n    .map((value) => (value.length > 80 ? `${value.slice(0, 79)}…` : value));\n};\nconst foldName = (name) => normaliseName(name).replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')\n  .replace(/ß/g, 'ss').replace(/ø/g, 'o').replace(/ł/g, 'l').replace(/ı/g, 'i')\n  .normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')\n  .replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u');\nconst nameWords = (name) => foldName(name).split(/[^\\p{L}\\p{N}]+/u).filter(Boolean);\nconst otherListedNames = (result, queryName) => {\n  const asked = new Set(nameWords(queryName));\n  const seen = new Set([foldName(result.caption)]);\n  return listedValues(result, 'name').concat(listedValues(result, 'alias'))\n    .filter((name) => {\n      const key = foldName(name);\n      if (!key || seen.has(key)) return false;\n      seen.add(key);\n      return true;\n    })\n    .map((name, order) => ({ name, order, shared: nameWords(name).filter((word) => asked.has(word)).length }))\n    .sort((a, b) => b.shared - a.shared || a.order - b.order)\n    .slice(0, 5)\n    .map((one) => one.name);\n};\nconst listedBirth = (result) => {\n  const dates = [...new Set(listedValues(result, 'birthDate'))].sort();\n  const place = listedValues(result, 'birthPlace')[0] || '';\n  const more = dates.length > 2 ? ` (and ${dates.length - 2} more date${dates.length === 3 ? '' : 's'})` : '';\n  return [dates.length ? `born ${dates.slice(0, 2).join(' or ')}${more}` : (place ? 'born' : ''), place ? `in ${place}` : '']\n    .filter(Boolean).join(' ');\n};\n// Reads OpenSanctions' answer to the queries named in queryAdmins, query key to admin\n// slug, with queries the request sent, so the listed names closest to it come first.\n// Every admin needs its own answer with status 200, or the whole screen failed:\n// a missing answer never reads as clear. A result counts as a possible match when\n// OpenSanctions says match, which means its score reached the threshold in the request.\nconst readScreening = (answer, queryAdmins, queries) => {\n  const failed = (reason, refused) => ({ check: 'failed', reason, refused: !!refused, matches: [] });\n  if (!answer || typeof answer !== 'object') return failed('OpenSanctions gave no answer');\n  if (answer.error) {\n    const error = answer.error || {};\n    // Only the status code is kept: an error body can echo the query, legal name included.\n    const message = String(error.message || error.description || error || '');\n    const code = (`${error.httpCode || error.status || ''} ${message}`.match(/\\b([1-5]\\d\\d)\\b/) || [])[1];\n    return failed(code ? `OpenSanctions refused the request (HTTP ${code})` : 'OpenSanctions could not be reached',\n      ['401', '402', '403', '429'].includes(code));\n  }\n  const responses = answer.responses;\n  if (!responses || typeof responses !== 'object') return failed('OpenSanctions answered without results');\n  const matches = [];\n  const keys = Object.keys(queryAdmins);\n  for (let i = 0; i < keys.length; i += 1) {\n    const one = responses[keys[i]];\n    if (!one || Number(one.status === undefined ? 200 : one.status) !== 200 || !Array.isArray(one.results)) {\n      return failed('OpenSanctions gave no result for one of the admins');\n    }\n    one.results.filter((result) => result && result.match === true).forEach((result) => matches.push({\n      admin: queryAdmins[keys[i]],\n      entity_id: String(result.id || ''),\n      caption: String(result.caption || ''),\n      also_listed_as: otherListedNames(result, (((((queries || {})[keys[i]] || {}).properties || {}).name || [])[0]) || ''),\n      born: listedBirth(result),\n      datasets: Array.isArray(result.datasets) ? result.datasets.map(String) : [],\n      score: Math.round(Number(result.score || 0) * 100) / 100,\n    }));\n  }\n  return { check: matches.length ? 'possible_match' : 'clear', reason: '', refused: false, matches };\n};\nconst parseJson = (text, fallback) => {\n  try {\n    const value = JSON.parse(text);\n    return value === null || value === undefined ? fallback : value;\n  } catch (error) {\n    return fallback;\n  }\n};\n// The possible matches no clearance covers. A clearance covers a match only for the same\n// admin, the same listed entry, and the same fingerprint, so an edited legal name needs\n// a new one.\nconst unclearedMatches = (matches, clearances, fingerprints) => (Array.isArray(matches) ? matches : [])\n  .filter((match) => !(Array.isArray(clearances) ? clearances : []).some((clearance) => clearance\n    && clearance.admin === match.admin && clearance.entity_id === match.entity_id\n    && !!clearance.fingerprint && clearance.fingerprint === fingerprints[match.admin]));\n// --- end of the sanctions screening helpers ---\nconst LEGAL_NAME = 'The payee has no legal name on Open Collective, so only the display name was compared with the sanctions lists';\nconst ASK = 'Please add your legal name to your Open Collective profile. You find it under Dashboard, Settings, Info, in the field Legal name.';\nconst START = 'Hi! Before we can pay this expense, we need a small update from you:';\nconst END = 'Please edit the expense, and we will look at it again. Thank you!';\n// The draft the rules wrote, with one more request in it.\nconst withAsk = (draft) => (draft.endsWith(END)\n  ? draft.slice(0, -END.length) + '- ' + ASK + '\\n\\n' + END\n  : START + '\\n\\n- ' + ASK + '\\n\\nThank you!');\nconst built = $('Build the payee screening request').all();\nconst found = {};\n$input.all().forEach((item, i) => {\n  const { state, request, queryAdmins, who } = built[i].json;\n  const read = state === 'screen' ? readScreening(item.json, queryAdmins, request.queries) : { check: 'failed', reason: '', matches: [] };\n  Object.keys(who).forEach((id) => {\n    const one = who[id];\n    const failed = one.problem || (read.check === 'failed' ? read.reason.replace('one of the admins', 'one of the payees') : '');\n    const matches = failed ? [] : read.matches.filter((match) => match.admin === one.query);\n    found[id] = failed ? { check: 'failed', reason: failed, matches } : { check: matches.length ? 'possible_match' : 'clear', reason: '', matches, no_legal_name: one.no_legal_name };\n  });\n});\nreturn $('Check each expense against the rules').all().map((item) => {\n  const expense = item.json;\n  const screen = found[String(expense.expense_id)] || { check: 'failed', reason: 'no answer', matches: [] };\n  const findings = (expense.findings || []).slice();\n  let { verdict, draft } = expense;\n  if (screen.check === 'possible_match') {\n    findings.unshift('Possible sanctions match of the payee');\n    verdict = 'check';\n  } else if (screen.check === 'failed') {\n    findings.unshift('The payee was not compared with the sanctions lists: ' + screen.reason);\n  }\n  if (screen.no_legal_name) {\n    findings.push(LEGAL_NAME);\n    draft = withAsk(draft || '');\n  }\n  if (verdict === 'ok' && (screen.check !== 'clear' || screen.no_legal_name)) verdict = 'not_checked';\n  return { json: { ...expense, verdict, findings, draft, sanctions_check: screen.check,\n    sanctions_matches: screen.matches.map(({ admin, ...match }) => match) } };\n});"
+      }
+    },
+    {
+      "id": "71516835-30b1-5c3a-b4bd-edd26e3c714c",
+      "name": "Render the payment check message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// One Slack message for each checked expense, for a person to review. It links the expense\n// and every document, so the reviewer opens both from Slack. Open Collective shows a\n// document only to somebody it lets see the expense, so the link gives nothing away.\n//\n// Text from Open Collective is written by the person who submitted the expense, so it is\n// escaped: & first, then < and >, or Slack would read a mention or a masked link in it. A\n// link is used only when it is an https address on Open Collective, for the same reason.\nconst escapeSlack = (value) => String(value === null || value === undefined ? '' : value)\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\nconst link = (url, label) => (/^https:\\/\\/([a-z0-9-]+\\.)*opencollective\\.com\\/[^\\s<>|]*$/i.test(String(url || ''))\n  ? '<' + String(url).replace(/&/g, '&amp;') + '|' + label + '>'\n  : label + ' (no link)');\nconst short = (text, length) => {\n  const flat = String(text || '').replace(/\\s+/g, ' ').trim();\n  return flat.length > length ? flat.slice(0, length - 1) + '…' : flat;\n};\n// Slack turns a name with a dot in it into a link to that domain, but not in a code span.\nconst code = (text) => '`' + (escapeSlack(text).replace(/`/g, \"'\") || '-') + '`';\nconst HEAD = {\n  ok: ':white_check_mark: *Matches the rules*',\n  check: ':warning: *Needs a look*',\n  not_checked: ':grey_question: *Not checked*',\n};\nconst TYPE = { RECEIPT: 'Reimbursement', INVOICE: 'Invoice', GRANT: 'Grant' };\n\nconst channel = String($env.SLACK_PAYMENTS_CHANNEL || '').trim();\nif (!channel) throw new Error('SLACK_PAYMENTS_CHANNEL is empty, so there is no channel to report payments to');\n\nreturn $input.all().map((item) => {\n  const e = item.json;\n  const files = (e.items || []).flatMap((i) => i.files || []).concat(e.attached_files || []);\n  // The match has its own lines, so its finding is for the table alone.\n  const findings = (e.findings || []).filter((finding) => finding !== 'Possible sanctions match of the payee');\n  const amount = (Number(e.amount_cents) / 100).toFixed(2) + ' ' + escapeSlack(e.currency);\n  // One block for each paragraph, so the message has air between its lines.\n  const paragraphs = [\n    (HEAD[e.verdict] || HEAD.not_checked) + ' · ' + (TYPE[e.type] || 'Expense') + ' · *' + amount + '*',\n    code(short(e.collective_name, 80)) + ': ' + escapeSlack(short(e.description, 120)),\n  ];\n  // Slack gets the listed entry and never the payee's own name, which the expense shows.\n  if (e.sanctions_check === 'possible_match') {\n    paragraphs.push(':rotating_light: *Possible sanctions match. Do not pay before you have compared them.* The expense shows the payee\\'s legal name. If it is the same person or company, do not pay, and talk to a lawyer.');\n    (e.sanctions_matches || []).slice(0, 5).forEach((m) => {\n      const also = (m.also_listed_as || []).length ? ', also listed as ' + m.also_listed_as.map(escapeSlack).join(', ') : '';\n      paragraphs.push('• The payee\\'s name is like <https://www.opensanctions.org/entities/' + encodeURIComponent(m.entity_id) + '/|' + escapeSlack(short(m.caption || m.entity_id, 80)) + '>'\n        + also + (m.born ? ', ' + escapeSlack(m.born) : '') + ', score ' + Number(m.score).toFixed(2));\n    });\n  }\n  (e.notes || []).forEach((note) => paragraphs.push(':information_source: ' + escapeSlack(note)));\n  if (e.sanctions_check === 'clear') paragraphs.push(':mag: No match for the payee on the sanctions lists');\n  findings.slice(0, 12).forEach((finding) => paragraphs.push('• ' + escapeSlack(finding)));\n  if (findings.length > 12) paragraphs.push('• and ' + (findings.length - 12) + ' more');\n  // Slack refuses a block of more than 3,000 characters, so many links take several blocks.\n  const links = [link(e.url, 'Open the expense')].concat(files.map((file, i) => link(file.url, 'Document ' + (i + 1))));\n  for (let i = 0; i < links.length; i += 15) paragraphs.push(links.slice(i, i + 15).join('  ·  '));\n  const blocks = paragraphs.map((text) => ({ type: 'section', text: { type: 'mrkdwn', text, verbatim: true } }));\n  // Both buttons are on every message, because the check can be wrong either way. What a\n  // person presses, next to the verdict, also shows how often the check is right. A button\n  // carries the check's id and nothing else. Each opens a dialog, and nothing goes to\n  // Open Collective before a person has confirmed it. Mark as paid only records it, and sends no money.\n  const button = (action_id, label, style) => ({ type: 'button', action_id, ...(style ? { style } : {}),\n    value: String(e.check_id), text: { type: 'plain_text', text: label } });\n  const paid = button('ose_payment_paid', 'Mark as paid…', e.verdict === 'ok' ? 'primary' : '');\n  // Highlighted only when there is a draft to send.\n  const change = button('ose_payment_request_changes', 'Request changes…', e.verdict !== 'ok' && e.draft ? 'primary' : '');\n  blocks.push({ type: 'actions', block_id: 'ose_payment', elements: e.verdict === 'ok' ? [paid, change] : [change, paid] });\n  return { json: { ...e, channel, text: paragraphs.join('\\n\\n'), blocks } };\n});"
       }
     },
     {
@@ -46,7 +163,7 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.7,
       "position": [
-        672,
+        1792,
         0
       ],
       "parameters": {
@@ -83,11 +200,11 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        896,
+        2016,
         0
       ],
       "parameters": {
-        "jsCode": "// One row for each message Slack took. A failed post gives no timestamp, so its expense\n// gets no row and is checked and posted again on the next run. The node below says so.\nconst checks = $('Render the payment check message').all();\nreturn $input.all().flatMap((item, index) => {\n  const ts = item.json.ts || (item.json.message || {}).ts;\n  if (!ts || !checks[index]) return [];\n  const e = checks[index].json;\n  return [{ json: { check_id: e.check_id, expense_id: e.expense_id, url: e.url, collective_name: e.collective_name,\n    description: e.description, verdict: e.verdict, findings: JSON.stringify(e.findings || []), draft: e.draft || '',\n    slack_channel_id: String(item.json.channel || e.channel), slack_thread_ts: String(ts) } }];\n});"
+        "jsCode": "// One row for each message Slack took. A failed post gives no timestamp, so its expense\n// gets no row and is checked and posted again on the next run. The node below says so.\nconst checks = $('Render the payment check message').all();\nreturn $input.all().flatMap((item, index) => {\n  const ts = item.json.ts || (item.json.message || {}).ts;\n  if (!ts || !checks[index]) return [];\n  const e = checks[index].json;\n  return [{ json: { check_id: e.check_id, expense_id: e.expense_id, url: e.url, collective_name: e.collective_name,\n    description: e.description, verdict: e.verdict, sanctions_check: e.sanctions_check || '', findings: JSON.stringify(e.findings || []), draft: e.draft || '',\n    slack_channel_id: String(item.json.channel || e.channel), slack_thread_ts: String(ts) } }];\n});"
       }
     },
     {
@@ -96,7 +213,7 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        1120,
+        2240,
         0
       ],
       "parameters": {
@@ -116,6 +233,7 @@
             "collective_name": "={{ $json.collective_name }}",
             "description": "={{ $json.description }}",
             "verdict": "={{ $json.verdict }}",
+            "sanctions_check": "={{ $json.sanctions_check }}",
             "findings": "={{ $json.findings }}",
             "draft": "={{ $json.draft }}",
             "slack_channel_id": "={{ $json.slack_channel_id }}",
@@ -137,7 +255,7 @@
       "id": "8103ca92-0495-59e0-bb65-8c53e3be563c",
       "name": "Fail if Slack refused it",
       "position": [
-        896,
+        2016,
         220
       ]
     }
@@ -155,6 +273,61 @@
       ]
     },
     "Check each expense against the rules": {
+      "main": [
+        [
+          {
+            "node": "List the payees to screen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List the payees to screen": {
+      "main": [
+        [
+          {
+            "node": "Ask for each payee's legal name",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask for each payee's legal name": {
+      "main": [
+        [
+          {
+            "node": "Build the payee screening request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build the payee screening request": {
+      "main": [
+        [
+          {
+            "node": "Screen the payees on OpenSanctions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Screen the payees on OpenSanctions": {
+      "main": [
+        [
+          {
+            "node": "Add what the sanctions screen found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add what the sanctions screen found": {
       "main": [
         [
           {

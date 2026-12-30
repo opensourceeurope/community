@@ -33,7 +33,8 @@ COMPOSE = open(os.path.join(AUTOMATION, "infra", "docker-compose.yml")).read()
 IMAGE = re.search(r"^\s*image:\s*(\S*n8nio/n8n:\S+)\s*$", COMPOSE, re.M).group(1)
 PROJECT, FIREWALL = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
 FILES = ("payments-fetch.json", "payments-report.json", "payments-gpu-server.json", "payments-readings.json")
-SECRETS = {"scaleway-gpu": ("X-Auth-Token", "scw-secret"), "oc-expenses": ("Personal-Token", "oc-secret")}
+SECRETS = {"scaleway-gpu": ("X-Auth-Token", "scw-secret"), "oc-expenses": ("Personal-Token", "oc-secret"),
+           "opensanctions-api": ("Authorization", "os-secret")}
 SERVER_IP = "198.51.100.7"
 failures = 0
 
@@ -60,6 +61,7 @@ class World:
         self.slack_refuses, self.slack_tries, self.alerts = None, [], []
         self.before, self.lists, self.names_work = [], [], True
         self.threads, self.unpayable, self.threads_work = [], set(), True
+        self.screened = []
 
     def answer(self, method, path, headers, body):
         path, _, query = path.partition("?")
@@ -121,6 +123,17 @@ class World:
                 self.disks[disk]["status"] = "available"  # as Scaleway does: the disk stays
                 return (202, {"task": {"id": "t"}}) if rest else (204, None)
             return 200, {"server": server}
+        if path == "/os/match/sanctions":
+            if headers.get("Authorization") != "os-secret":
+                return 401, {}
+            self.screened.append(json.loads(body))
+            return 200, {"responses": {key: {"status": 200, "results": [
+                {"id": "NK-1", "caption": "Listed Person", "match": True, "score": 0.9, "datasets": ["eu"], "properties": {}}]
+                if one["properties"]["name"] == ["Payee exp_3"] else []} for key, one in self.screened[-1]["queries"].items()}}
+        if path == "/oc/graphql/v2" and b"payee{" in body:
+            asked = json.loads(body)["variables"]
+            return 200, {"data": {"host": {"legalName": "Sample Host"}, **{key: {"id": one["id"], "payee": {
+                "type": "INDIVIDUAL", "name": "nick", "legalName": "Payee " + one["id"]}} for key, one in asked.items() if key != "h"}}}
         if path == "/oc/graphql/v2":
             ready = [e for e in self.expenses if e["id"] not in self.unpayable]
             return (200, {"data": {"expenses": {"totalCount": len(self.expenses), "nodes": self.expenses},
@@ -190,6 +203,7 @@ def workflows(outside):
                          ("i8eIPU5oP3M3IGdu", ids["payments-report.json"]),
                          ("https://api.scaleway.com", outside + "/scw"),
                          ("https://api.opencollective.com", outside + "/oc"),
+                         ("https://api.opensanctions.org", outside + "/os"),
                          ("$now.setZone('Europe/Berlin')",
                           "DateTime.fromISO($('Every ten minutes').first().json.query.now, { zone: 'Europe/Berlin' })")):
             text = text.replace(old, new)
@@ -413,10 +427,15 @@ def story(world, tick, send, base):
     sys.argv = ["read-documents"]
     reader.main()
     verdicts = {row["expense_id"]: row["verdict"] for row in world.checked}
-    check("one that Slack refuses, or with a refused link, holds up no other", verdicts == {"exp_3": "ok", "exp_4": "ok"} and len(world.posts) == 2,
+    check("one that Slack refuses, or with a refused link, holds up no other", verdicts == {"exp_3": "check", "exp_4": "ok"} and len(world.posts) == 2,
           [(r["expense_id"], r["findings"]) for r in world.checked])
     check("a refused message is tried again alone, and raises an alert", [t[:6] for t in world.slack_tries].count("exp_4.") == 1
           and any(a.startswith("payments 4") for a in world.alerts), (world.slack_tries, world.alerts))
+    results = {row["expense_id"]: row["sanctions_check"] for row in world.checked}
+    check("the payee who matches a sanctions list is flagged, and no other", results == {"exp_3": "possible_match", "exp_4": "clear"}, results)
+    check("OpenSanctions gets names alone", world.screened and all(set(one) == {"schema", "properties"} and set(one["properties"]) == {"name"}
+          for sent in world.screened for one in sent["queries"].values()), world.screened)
+    check("no payee's name reaches Slack or the table", "Payee exp_" not in json.dumps(world.posts + world.checked))
     check("the documents came a few at a time", rounds[-1] == 0 and max(rounds) <= 15, rounds)
     check("every document was fetched once, from the storage alone", len(links) == len(set(links)) == 17, len(links))
     check("no text from a document reaches Slack or the table", "Secret" not in json.dumps([p["blocks"] for p in world.posts] + world.checked))
@@ -516,7 +535,7 @@ def leftovers(home):
     db = sqlite3.connect(os.path.join(home, "database.sqlite"))
     kept = db.execute("select w.name, e.status, count(*) from execution_entity e join workflow_entity w on w.id = e.workflowId "
                       "group by 1, 2").fetchall()
-    data = db.execute("select count(*) from execution_data where data like '%Secretseller%'").fetchone()[0]
+    data = db.execute("select count(*) from execution_data where data like '%Secretseller%' or data like '%Payee exp_%'").fetchone()[0]
     check("no run is kept", not kept, kept)
     check("no reading is kept", data == 0, data)
 

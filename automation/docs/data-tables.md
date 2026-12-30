@@ -402,6 +402,7 @@ The following table lists the columns of `ose_payment_checks`:
 | `collective_name` | String | payments 4, payments 1 | Display name of the Collective that pays. |
 | `description` | String | payments 4 | The expense's title, as the submitter wrote it. |
 | `verdict` | String | payments 4, payments 1 | `ok`, `check`, or `not_checked`. `skipped` for an expense that was already approved when the check was switched on. It has no message, and `description`, `findings`, `draft`, and the columns about a message are empty. The row `switched-on` only marks that the check started. |
+| `sanctions_check` | String | payments 4 | What the sanctions screen of the payee found: `clear`, `possible_match`, or `failed` when it gave no result. Empty for `skipped` rows and for checks made before the screen existed. The row holds no name and no listed entry. |
 | `findings` | String (JSON) | payments 4 | What the check found, as an array of sentences. They name amounts, dates, currencies, and missing parts, never a seller, an address, or a tax number. |
 | `draft` | String | payments 4 | The text Request changes starts from. Empty when there is nothing to ask for. |
 | `slack_channel_id` | String | payments 4 | The channel of the message. |

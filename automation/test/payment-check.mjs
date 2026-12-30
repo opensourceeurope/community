@@ -102,6 +102,56 @@ check('the draft asks for each fix', ["the seller's address", '41.20 EUR', 'edit
 check('the draft repeats no text from a document', !every.some((e) => /Secretseller|A-1/.test(e.draft)));
 check('every finding is a paragraph of its own', rendered(wrong).blocks.length === 6 && !/[^\n]\n[^\n]/.test(rendered(wrong).text), rendered(wrong).text);
 
+// The sanctions screen of the payee.
+const nodes = (name, items, others) => new Function('$input', '$', code(name))({ all: () => items.map((json) => ({ json })) },
+  (other) => ({ all: () => others[other].map((json) => ({ json })) })).map((entry) => entry.json);
+const entry = (extra = {}) => ({ id: 'NK-1', caption: 'Listed <!channel> Person', match: true, score: 0.93, datasets: ['eu'],
+  properties: { name: ['Listed Person'], alias: ['L. Person'], birthDate: ['1960-01-01'] }, ...extra });
+const NAME = 'Secret Legalname';
+const person = (extra = {}) => ({ type: 'INDIVIDUAL', name: 'nick', legalName: NAME, ...extra });
+// payees: one for each expense. respond: what OpenSanctions says to the queries it got.
+const screen = (payees, respond, { host = { legalName: 'Sample Host' }, value = expense() } = {}) => {
+  const checked = payees.map((_, i) => ({ ...judged(value), expense_id: 'e' + i, check_id: 'e' + i + '.a' }));
+  const asked = nodes('List the payees to screen', checked, {});
+  const answers = asked.map(({ ids }) => ({ data: { host, ...Object.fromEntries(ids.map((id, n) => ['e' + n, payees[+id.slice(1)] && { id, payee: payees[+id.slice(1)] }])) } }));
+  const built = nodes('Build the payee screening request', answers, { 'List the payees to screen': asked });
+  const said = built.map(({ request }) => respond(request.queries));
+  const done = nodes('Add what the sanctions screen found', said, { 'Build the payee screening request': built, 'Check each expense against the rules': checked });
+  return { asked, built, done, messages: run('Render the payment check message', done) };
+};
+const say = (results) => (queries) => ({ responses: Object.fromEntries(Object.keys(queries).map((key) => [key, { status: 200, results: results(queries[key]) }])) });
+const clear = screen([person()], say(() => []));
+check('a payee on no list stays ok, and the message says so', clear.done[0].verdict === 'ok' && clear.done[0].sanctions_check === 'clear' && clear.messages[0].text.includes('No match for the payee'), clear.done);
+check('only the name goes to OpenSanctions', JSON.stringify(clear.built[0].request) === JSON.stringify({ queries: { q0: { schema: 'Person', properties: { name: [NAME] } } } }), clear.built[0].request);
+const hit = screen([person()], say(() => [entry(), entry({ id: 'NK-2', match: false })]));
+check('a possible match warns first and is never ok', hit.done[0].verdict === 'check' && hit.messages[0].text.includes('Do not pay before')
+  && hit.messages[0].text.includes('/entities/NK-1/|Listed &lt;!channel&gt; Person>') && !hit.messages[0].text.includes('NK-2'), hit.messages[0].text);
+check('a possible match highlights no button', hit.messages[0].blocks.at(-1).elements.every((b) => !b.style));
+check('the payee\'s name goes nowhere after the screen', ![clear, hit].some((s) => JSON.stringify([s.done, s.messages]).includes(NAME)));
+const two = screen([person(), person({ legalName: 'Other Person' }), person({ legalName: ' secret  LEGALNAME ' })], say((q) => (q.properties.name[0] === NAME ? [entry()] : [])));
+check('a match stays with its payee, and a name is asked for once', Object.keys(two.built[0].request.queries).length === 2
+  && two.done.map((d) => d.sanctions_check).join() === 'possible_match,clear,possible_match', two.done.map((d) => d.sanctions_check));
+const failures = [['a refused key', { error: { message: '402 - ' + NAME } }], ['no answer', {}], ['a result left out', { responses: {} }], ['a failed query', { responses: { q0: { status: 500 } } }]];
+for (const [what, said] of failures) {
+  const got = screen([person()], () => said);
+  check(`${what} is never clear`, got.done[0].verdict === 'not_checked' && got.done[0].sanctions_check === 'failed' && got.messages[0].text.includes('was not compared')
+    && !JSON.stringify(got.messages).includes(NAME), got.done);
+}
+const blind = screen([person({ legalName: null })], say(() => []), { host: { legalName: null } });
+check('a token that sees no legal names screens nobody and says so', blind.built[0].state === 'none' && blind.done[0].findings[0].includes('cannot read legal names') && !blind.done[0].draft, blind.done);
+const gone = screen([null, person()], say(() => []));
+check('one payee without an answer holds up no other', gone.done.map((d) => d.sanctions_check).join() === 'failed,clear', gone.done);
+const nameless = screen([person({ legalName: '' })], say(() => []));
+check('a missing legal name is asked for, and is not ok', nameless.done[0].verdict === 'not_checked' && nameless.done[0].draft.includes('Dashboard, Settings, Info')
+  && nameless.built[0].request.queries.q0.properties.name[0] === 'nick', nameless.done);
+const both = screen([person({ legalName: '' })], say(() => []), { value: wrong });
+check('one draft asks for everything', both.done[0].draft.includes('41.20 EUR') && both.done[0].draft.includes('Legal name') && both.done[0].draft.split('Hi!').length === 2, both.done[0].draft);
+check('a Collective has no legal name to ask for', screen([{ type: 'COLLECTIVE', name: 'Sample', legalName: null }], say(() => [])).done[0].verdict === 'ok');
+const crowd = screen(Array.from({ length: 120 }, (_, i) => person({ legalName: 'Person ' + i })), say((q) => (q.properties.name[0] === 'Person 77' ? [entry()] : [])));
+check('many payees go in several requests', crowd.asked.length === 3 && crowd.done.length === 120 && crowd.done.filter((d) => d.sanctions_check === 'possible_match').map((d) => d.expense_id).join() === 'e77');
+const long = screen([person()], say(() => Array.from({ length: 5 }, (_, i) => entry({ id: 'NK-' + i, caption: '&'.repeat(200), properties: { alias: Array.from({ length: 9 }, (_, n) => '&'.repeat(78) + n) } }))));
+check('long listed names fit into the blocks Slack takes', long.messages[0].blocks.every((b) => !b.text || b.text.text.length <= 3000), long.messages[0].blocks.map((b) => (b.text || { text: '' }).text.length));
+
 // What Open Collective answers, and what goes on.
 const fetching = JSON.parse(readFileSync(new URL('../n8n/payments-fetch.json', import.meta.url)));
 const shape = (answer, before = []) => new Function('$input', '$', fetching.nodes.find((node) => node.name === 'Keep what the check needs').parameters.jsCode)(
