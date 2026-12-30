@@ -1869,7 +1869,7 @@
   },
   "Render the payment check message": {
     "feeds": {
-      "Check each expense against the rules": [
+      "Add what the sanctions screen found": [
         {
           "type": "RECEIPT",
           "amount_cents": 4685,
@@ -1894,7 +1894,9 @@
           "findings": [],
           "expense_id": 1001,
           "draft": "",
-          "check_id": "sample-1001.0a1b2c3d"
+          "check_id": "sample-1001.0a1b2c3d",
+          "sanctions_check": "clear",
+          "sanctions_matches": []
         },
         {
           "type": "RECEIPT",
@@ -1923,7 +1925,9 @@
           ],
           "expense_id": 1002,
           "draft": "Sample draft",
-          "check_id": "sample-1002.0a1b2c3d"
+          "check_id": "sample-1002.0a1b2c3d",
+          "sanctions_check": "clear",
+          "sanctions_matches": []
         },
         {
           "type": "INVOICE",
@@ -1956,7 +1960,9 @@
           ],
           "expense_id": 1003,
           "draft": "Sample draft",
-          "check_id": "sample-1003.0a1b2c3d"
+          "check_id": "sample-1003.0a1b2c3d",
+          "sanctions_check": "clear",
+          "sanctions_matches": []
         },
         {
           "type": "RECEIPT",
@@ -1984,7 +1990,9 @@
           ],
           "expense_id": 1004,
           "draft": "Sample draft",
-          "check_id": "sample-1004.0a1b2c3d"
+          "check_id": "sample-1004.0a1b2c3d",
+          "sanctions_check": "clear",
+          "sanctions_matches": []
         },
         {
           "type": "RECEIPT",
@@ -2013,6 +2021,112 @@
           "check_id": "sample-1090.0a1b2c3d",
           "notes": [
             "Not enough money: the Collective has 8.54 EUR, and this needs 46.85 EUR"
+          ],
+          "sanctions_check": "clear",
+          "sanctions_matches": []
+        },
+        {
+          "type": "RECEIPT",
+          "amount_cents": 4685,
+          "currency": "EUR",
+          "description": "Design work",
+          "collective_name": "Sample Collective",
+          "url": "https://opencollective.com/sample-collective/expenses/1001",
+          "items": [
+            {
+              "amount_cents": 4685,
+              "currency": "EUR",
+              "files": [
+                {
+                  "id": "sample-1001",
+                  "url": "https://opencollective.com/api/files/sample-1001"
+                }
+              ]
+            }
+          ],
+          "attached_files": [],
+          "verdict": "check",
+          "findings": [
+            "Possible sanctions match of the payee"
+          ],
+          "expense_id": 1095,
+          "draft": "",
+          "check_id": "sample-1095.0a1b2c3d",
+          "sanctions_check": "possible_match",
+          "sanctions_matches": [
+            {
+              "entity_id": "NK-sample",
+              "caption": "Sample <!channel> Listed-Person",
+              "also_listed_as": [
+                "S. Listed Person"
+              ],
+              "born": "born 1960-01-01 in Sampletown",
+              "datasets": [
+                "eu"
+              ],
+              "score": 0.93
+            }
+          ]
+        },
+        {
+          "type": "RECEIPT",
+          "amount_cents": 4685,
+          "currency": "EUR",
+          "description": "Stickers",
+          "collective_name": "Sample Collective",
+          "url": "https://opencollective.com/sample-collective/expenses/1001",
+          "items": [
+            {
+              "amount_cents": 4685,
+              "currency": "EUR",
+              "files": [
+                {
+                  "id": "sample-1001",
+                  "url": "https://opencollective.com/api/files/sample-1001"
+                }
+              ]
+            }
+          ],
+          "attached_files": [],
+          "verdict": "not_checked",
+          "findings": [
+            "The payee was not compared with the sanctions lists: OpenSanctions could not be reached"
+          ],
+          "expense_id": 1096,
+          "draft": "",
+          "check_id": "sample-1096.0a1b2c3d",
+          "sanctions_check": "failed",
+          "sanctions_matches": []
+        },
+        {
+          "type": "RECEIPT",
+          "amount_cents": 4685,
+          "currency": "EUR",
+          "description": "Laptop",
+          "collective_name": "Sample Collective",
+          "url": "https://opencollective.com/sample-collective/expenses/1001",
+          "items": [
+            {
+              "amount_cents": 4685,
+              "currency": "EUR",
+              "files": [
+                {
+                  "id": "sample-1001",
+                  "url": "https://opencollective.com/api/files/sample-1001"
+                }
+              ]
+            }
+          ],
+          "attached_files": [],
+          "verdict": "ok",
+          "findings": [],
+          "expense_id": 1097,
+          "draft": "",
+          "check_id": "sample-1097.0a1b2c3d",
+          "sanctions_check": "clear",
+          "sanctions_matches": [],
+          "apple": [
+            1
           ]
         }
       ]

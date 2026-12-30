@@ -495,9 +495,9 @@ Set up an account with each of the following services before you start:
 | Open Collective | an admin of the host account, for its API tokens | the n8n credential `oc-host-admin` |
 | Slack | an app with a bot token, invited to the reviewers' channel | the n8n credentials `slack-bot` and `slack-signing-secret`, and `~/.slack-bot-token` on the box |
 | Proton Mail | an SMTP token for the sending address | the n8n credential `smtp-proton` |
-| Open Collective, for the payment check | a separate token of a host admin with the `expenses` scope, pre-authorized for 2FA when that account uses it. It can also approve and pay expenses, because Open Collective has no narrower scope, and its owner shows as the author of comments | the n8n credential `oc-expenses` |
+| Open Collective, for the payment check | a separate token of a host admin with the scopes `expenses` and `account`, pre-authorized for 2FA when that account uses it. It can also approve and pay expenses, because Open Collective has no narrower scope, and its owner shows as the author of comments | the n8n credential `oc-expenses` |
 | Scaleway, for the payment check | an API key of the application `ose-payment-reader-n8n`, which reaches one project and nothing else | the n8n credential `scaleway-gpu` |
-| OpenSanctions | an API key with credits, for screening admins against the sanctions lists | the n8n credential `opensanctions-api` |
+| OpenSanctions | an API key with credits, for screening admins and payees against the sanctions lists | the n8n credential `opensanctions-api` |
 | a shared password vault | the encryption key, the backup decryption key and the bucket key | the vault |
 | an uptime service | an outside check on the applicant hostname | that service's account |
 
@@ -1665,12 +1665,13 @@ fails between the two. The Open Collective token rotates as in
 
 `payments 1` reads expenses with the credential `oc-expenses`, `payments 2` asks with it which
 are still approved, `payments 3` gets the links
-to their documents with it, and apply 6 uses it to
+to their documents with it, `payments 4` reads the payee's legal name with it, and apply 6 uses it to
 mark an expense Incomplete or to comment on it. It is separate from `oc-host-admin`,
 so the token that can change expenses is used nowhere else.
 
-1. On Open Collective, as a host admin, create a personal token with the `expenses`
-   scope. The account that owns it is the author the submitter sees.
+1. On Open Collective, as a host admin, create a personal token with the scopes `expenses`
+   and `account`. `payments 4` needs `account` to read a payee's legal name for the sanctions
+   screen, and without it every message says that the payee was not compared. The account that owns it is the author the submitter sees.
 2. If that account uses two-factor authentication, pre-authorize the token for it.
    Open Collective otherwise refuses Request changes, and the Slack thread says so.
 3. In n8n, create a **Header Auth** credential named exactly `oc-expenses`, with the
@@ -1686,15 +1687,18 @@ and says where each goes.
 
 apply 3b and apply 6 screen the admins of each Collective that applies against the
 sanctions lists through the OpenSanctions matching API, with the credential
-`opensanctions-api`. Each request sends an admin's legal name, nothing
-else. Screening counts as commercial use under the OpenSanctions
-licence, so the account needs paid credits: one credit for each admin screened.
+`opensanctions-api`. `payments 4` screens the payee of each expense with it. Each
+request sends legal names, or a payee's display name when no legal name is set, and
+nothing else. Screening counts as commercial use under the OpenSanctions licence, so the
+account needs paid credits. An admin costs one credit. An expense costs one, or two when
+the payee is an individual, because a personal profile can carry a company's name.
 A request that fails costs nothing.
 
 1. Create an account on opensanctions.org with an OSE address, and buy
    credits. Switch on the email alert for a low balance and, if offered,
    automatic top-up. Without credits every screen fails, and Approve stays
-   blocked for every application until the balance is back.
+   blocked for every application until the balance is back. Every payment message then
+   says that the payee was not compared.
 2. Create an API key in the account. OpenSanctions shows it once. Copy it
    straight into n8n in the next step, and never into chat, an issue, or a
    commit.

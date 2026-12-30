@@ -446,6 +446,14 @@ The following rules are specific to OSE and add to that skill:
   model. The gate binds the
   Slack buttons only: a host admin can still approve on the Open Collective
   dashboard, so never describe it as more than that.
+- Every payee is screened before the payment message is posted. payments 4 reads
+  the payee's legal name through the expense, sends it to OpenSanctions as apply
+  3b does, and drops it in the node that reads the answer. The display name is
+  sent when no legal name is set, and the message says so. A payee who could not
+  be screened is never `ok`. The screen decides nothing: it warns the person who
+  pays. No name of a payee goes into a column, a Slack message, or a draft. The
+  screening helpers are the same text in apply 3b, apply 6, and payments 4, and
+  `check-workflows.py` fails when they differ.
 - Timers are derived from timestamps by the scheduled runs, never from Wait
   nodes.
 - Config comes from the env vars in `automation/.env.example`. Credentials
