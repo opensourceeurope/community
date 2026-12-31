@@ -383,12 +383,12 @@ and it passes the message through the same `redactAddresses` helper. See
 `ose_payment_checks` holds one row for each payment check posted to Slack, and one for each
 expense that was approved before the check was switched on, plus the marker row
 `switched-on`. Do not empty the table: the next
-run would take everything approved by then as such an expense, and check it only once it
-can be paid. It keeps an expense from being checked twice, and it records what a person decided.
+run would take everything approved by then as such an expense, also one that already has a
+message, and post it once it can be paid. It keeps an expense from being checked twice, and it records what a person decided.
 Compare `verdict` with `decision` to see how often the check is right.
 
 An expense gets a new `check_id` when its amounts, dates, or documents change, or
-when it comes back after Request changes in Slack. It is then checked again and gets a
+when an edit is undone, or when it comes back after Request changes in Slack. It is then checked again and gets a
 second row. apply 6 refuses a decision on the older one. One sent back on Open Collective
 itself and approved again unchanged keeps its `check_id`, so it is not checked again.
 
@@ -396,7 +396,7 @@ The following table lists the columns of `ose_payment_checks`:
 
 | Column | Type | Written by | Notes |
 |---|---|---|---|
-| `check_id` | String | payments 4, payments 1 | The expense's id and a fingerprint of its amounts, dates, and documents, then how often changes were requested, if ever, and `payable` for an expense that also has a `skipped` row. Primary key. The Slack buttons carry it and nothing else. |
+| `check_id` | String | payments 4, payments 1 | The expense's id and a fingerprint of its amounts, dates, and documents, then how often changes were requested, if ever, `payable` for an expense that also has a `skipped` row, unless its message was posted without it, and `r` with a number when an edit was undone after its newer version had a message. Primary key. The Slack buttons carry it and nothing else. |
 | `expense_id` | String | payments 4, payments 1 | The expense's id in Open Collective's API. |
 | `url` | String | payments 4, payments 1 | The expense's page on Open Collective. |
 | `collective_name` | String | payments 4, payments 1 | Display name of the Collective that pays. |

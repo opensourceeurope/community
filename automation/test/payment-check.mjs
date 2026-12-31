@@ -221,6 +221,14 @@ check('an edited one gets its message once it can be paid', shape(answer(node(ed
 check('money that comes and goes changes no id once it has a message', shape(poorAnswer, [skipped, told])[0].check_id === older);
 check('an edit after its message is checked again, payable or not', shape(poorEdited, [skipped, told])[0].check_id === idOf(edited) + '.payable');
 check('one that already has a message under a plain id keeps it', shape(answer(node(edited)), [skipped, { ...told, check_id: idOf(edited) }])[0].check_id === idOf(edited));
+const at = (day, id, extra = {}) => ({ check_id: id, expense_id: 'exp_7', verdict: 'ok', decision: null, checked_at: `2026-12-${day}T07:00:00Z`, ...extra });
+const undone = (...rows) => shape(answer(node()), rows)[0].check_id;
+const twice = [at('10', base), at('11', idOf(edited))];
+check('an edit that was undone gets one new message', undone(...twice) === base + '.r2' && undone(...twice, at('12', base + '.r2')) === base + '.r2'
+  && undone(...[...twice, at('12', base + '.r2')].reverse()) === base + '.r2', undone(...twice));
+check('so does an older one', undone(skipped, at('10', older), at('11', idOf(edited) + '.payable')) === older + '.r2');
+check('only one that never had a message counts as older', shape(answer(node()), [skipped])[0].older === true && shape(answer(node()), [skipped, told])[0].older === false && shape(answer(node()))[0].older === false);
+check('rows without fields do no harm', undone({ check_id: null, expense_id: null, verdict: null }, { check_id: base, checked_at: null, verdict: 'ok', decision: null }) === base);
 check('one that comes back after a request for changes gets one new id', shape(answer(node()), [skipped, { ...told, decision: 'changes_requested' }])[0].check_id === base + '.1.payable');
 check('only an empty table makes the first run', shape(answer(node()))[0].first === true && shape(answer(node()), [{ expense_id: 'exp_8', decision: null }])[0].first === false);
 check('a paid check does not count as a return', shape(answer(node()), [{ expense_id: 'exp_7', decision: 'paid' }])[0].check_id === shape(answer(node()))[0].check_id);
@@ -230,6 +238,29 @@ check('a first look that finds nothing still counts as the first', JSON.stringif
 check('an error from Open Collective stops the run', throws({ errors: [{ message: 'nope' }], data: null }).includes('nope'));
 check('a token that sees no documents stops the run', throws(answer(node({ items: [{ ...node().items[0], url: null }] }))).includes('scope'));
 check('a list cut short stops the run', throws({ data: { expenses: { totalCount: 300, nodes: [node()] }, ready: { totalCount: 0, nodes: [] } } }).includes('Raise the limit'));
+// What payments 2 does at which hour. 2026-12-28 is a Monday.
+const gpu = JSON.parse(readFileSync(new URL('../n8n/payments-gpu-server.json', import.meta.url)));
+const clock = (when) => {
+  const date = new Date(when + 'Z');
+  return { setZone: () => ({ weekday: date.getUTCDay() || 7, hour: date.getUTCHours(), minute: date.getUTCMinutes(), toISODate: () => when.slice(0, 10), toMillis: () => date.getTime() }) };
+};
+const ID = '11111111-1111-4111-8111-111111111111';
+const step = (name, when, memory, items, nodes = {}) => new Function('$input', '$', '$env', '$now', '$getWorkflowStaticData', gpu.nodes.find((n) => n.name === name).parameters.jsCode)(
+  { all: () => items.map((json) => ({ json })) }, (other) => ({ first: () => ({ json: nodes[other] }) }), { SCALEWAY_GPU_PROJECT_ID: ID, SCALEWAY_GPU_SECURITY_GROUP_ID: ID }, clock(when), () => memory).map((item) => item.json);
+const decide = (when, memory, volumes = []) => step('Decide what the server needs', when, memory, [], { 'List the servers': { servers: [] }, 'List the disks': { volumes } }).map((s) => s.step).join();
+check('a weekend takes no step at any hour', ['26', '27'].every((day) => [0, 6, 9, 10, 11].every((hour) => ['looked', 'other'].every((seen) =>
+  decide(`2026-12-${day}T${String(hour).padStart(2, '0')}:20:00`, { [seen]: true, morning: `2026-12-${day}` }) === ''))));
+check('a left-over disk goes on a weekend too, also before the first look', decide('2026-12-26T12:20:00', {}, [{ id: 'd', name: 'ose-payment-check', status: 'available' }]) === 'delete_disk');
+check('a working day looks, starts, and gives up', [decide('2026-12-28T00:00:00', {}), decide('2026-12-28T06:00:00', { looked: true }), decide('2026-12-28T10:00:00', { looked: true, morning: '2026-12-28' })].join() === 'look,start,give_up');
+const pile = [{ check_id: 'a.payable', older: true }, { check_id: 'b.payable', older: true }, { check_id: 'c.payable', older: false }, { check_id: 'd' }];
+const tries = (when, memory, items, kind) => step('Note what this morning tries', when, memory, items, { 'Decide what the server needs': { step: kind } });
+const kept = {};
+check('noting a try changes nothing that goes on', tries('2026-12-28T06:00:00', kept, pile.slice(0, 1), 'start').length === 1 && tries('2026-12-28T10:00:00', kept, pile, 'give_up').length === 4);
+const unread = (when, memory) => step('Say that nothing was read', when, memory, pile).map((e) => e.check_id).join();
+check('at ten, only an older one that no try covered waits', unread('2026-12-28T10:00:00', kept) === 'a.payable,c.payable,d' && unread('2026-12-29T10:00:00', kept) === 'c.payable,d' && unread('2026-12-28T10:00:00', {}) === 'c.payable,d');
+const taking = JSON.parse(readFileSync(new URL('../n8n/payments-readings.json', import.meta.url))).nodes.find((n) => n.name === 'Read the call').parameters.jsCode;
+const called = (when, body) => new Function('$input', '$now', taking)({ first: () => ({ json: { headers: {}, body } }) }, clock(when))[0].json.finished;
+check('a call on a weekend counts as finished, and on a working day only when it says so', called('2026-12-26T07:00:00', {}) && called('2026-12-27T07:00:00', {}) && !called('2026-12-28T07:00:00', {}) && called('2026-12-28T07:00:00', { finished: true }));
 const sorting = JSON.parse(readFileSync(new URL('../n8n/payments-readings.json', import.meta.url))).nodes.find((n) => n.name === 'Sort what was read and what comes next').parameters.jsCode;
 const sorted = (type) => new Function('$input', '$', sorting)({ all: () => [{ json: expense({ check_id: '7.ab', type }) }] },
   () => ({ first: () => ({ json: { readings: {}, seen: [] } }) }))[0].json;

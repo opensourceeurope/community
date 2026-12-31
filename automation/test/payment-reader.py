@@ -176,6 +176,12 @@ class World:
 world = World()
 
 
+class Outside(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    # Python lets only five callers wait by default. One more is dropped, and n8n waits thirty seconds for nothing.
+    request_queue_size = 128
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def handle_any(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -253,7 +259,7 @@ def expense(number, *files, total=1000):
 
 
 def main():
-    outside = http.server.ThreadingHTTPServer(("0.0.0.0", 0), Handler)
+    outside = Outside(("0.0.0.0", 0), Handler)
     threading.Thread(target=outside.serve_forever, daemon=True).start()
     name = "ose-payment-reader-" + uuid.uuid4().hex[:8]
     with tempfile.TemporaryDirectory(prefix=name) as work:
@@ -361,7 +367,7 @@ def story(world, tick, send, base):
     world.stock = "shortage"
     tick("2026-12-28T06:10:00+01:00")
     check("no stock creates nothing", not world.servers, world.calls)
-    check("the list of the day comes in the morning", len(world.lists) == 2 and "*4 new*" in world.lists[1] and "nothing else is waiting" in world.lists[1], world.lists)
+    check("the list of the day comes in the morning", len(world.lists) == 2 and "*4 to check*" in world.lists[1] and "nothing else is waiting" in world.lists[1], world.lists)
     world.stock, world.price = "available", 26000000
     tick("2026-12-28T06:11:00+01:00")
     check("a GPU above the agreed price creates nothing", not world.servers, world.calls)
@@ -517,7 +523,7 @@ def story(world, tick, send, base):
     world.unpayable = {"exp_100", "exp_6", "exp_2"}
     tick("2026-12-29T07:30:00+01:00")
     said = world.lists[2] if len(world.lists) == 3 else ""
-    check("the list is tried again, without what was paid or whose newest message was marked as paid", "*2 new*" in said and "*3 still waiting*" in said
+    check("the list is tried again, without what was paid or whose newest message was marked as paid", "*2 to check*" in said and "*3 still waiting*" in said
           and said.count("|Open the message>") == 3 and not re.search(r"Expense (3|4|100)\b", said), world.lists[2:])
     check("it accounts for what it leaves out", "*1* marked as paid here, but still approved" in said
           and "*Cannot be paid yet: 3* of 7" in said and "status=APPROVED|" in said
@@ -557,12 +563,26 @@ def story(world, tick, send, base):
         reader.main()
         got = [r for r in world.checked if r["expense_id"] == "exp_100"]
         check("its document is read, and it gets one message", [r["verdict"] for r in got] == ["ok"] and got[0]["check_id"].endswith(".payable"), got)
-        world.expenses.append(expense(200, "w"))
+        world.expenses.append(expense(200))
         posts, lists = len(world.posts), len(world.lists)
         world.calls.clear()
-        status, text = send(url, {"token": settings["TOKEN"]}, {"X-Payment-Reader": server["id"], "X-Forwarded-For": SERVER_IP, "X-Test-Now": "2027-01-02T07:00:00"})
+        status, text = send(url, {"token": settings["TOKEN"], "readings": {"w": {"status": "read"}}}, {"X-Payment-Reader": server["id"], "X-Forwarded-For": SERVER_IP, "X-Test-Now": "2027-01-02T07:00:00"})
         check("a server that outlives its Friday reads and posts nothing, and is deleted", status == 200 and json.loads(text) == {"documents": []}
               and not world.servers and (len(world.posts), len(world.lists)) == (posts, lists) and not any("/oc" in p for _, p in world.calls), (status, text))
+        # Monday: no GPU is free, and then the price cannot be read. An older one still gets its message.
+        world.expenses = [expense(200, "w"), expense(201, "v")]
+        world.before += [{"check_id": "exp_201.old", "expense_id": "exp_201"}]
+        world.stock = "shortage"
+        for minute in ("20", "30"):
+            tick("2027-01-04T07:%s:00+01:00" % minute)
+        world.stock, world.price = "available", 0
+        world.expenses.append(expense(202, "u"))
+        world.before += [{"check_id": "exp_202.old", "expense_id": "exp_202"}]
+        failed = tick("2027-01-04T07:40:00+01:00")[0]
+        tick("2027-01-04T10:00:00+01:00")
+        tick("2027-01-04T10:10:00+01:00")
+        got = sorted((r["expense_id"], r["verdict"]) for r in world.checked if r["expense_id"] in ("exp_200", "exp_201", "exp_202"))
+        check("a morning without a server still gives every payment one message", failed == 500 and got == [(e, "not_checked") for e in ("exp_200", "exp_201", "exp_202")], (failed, got))
 
 
 def leftovers(home):
