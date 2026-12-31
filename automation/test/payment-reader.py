@@ -9,7 +9,9 @@ model is made up.
 
     python3 automation/test/payment-reader.py
 
-Needs docker. Prints one line per case and exits non-zero if any case failed.
+Needs docker. Prints one line per case and exits non-zero if any case failed. Docker Desktop on
+a Mac loses a few requests from a container to the Mac, so a case that fails there with "timeout
+of 30000ms" in the log says nothing: run it again. CI runs on Linux, without that detour.
 """
 import base64
 import http.server
@@ -176,12 +178,6 @@ class World:
 world = World()
 
 
-class Outside(http.server.ThreadingHTTPServer):
-    daemon_threads = True
-    # Python lets only five callers wait by default. One more is dropped, and n8n waits thirty seconds for nothing.
-    request_queue_size = 128
-
-
 class Handler(http.server.BaseHTTPRequestHandler):
     def handle_any(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -259,7 +255,7 @@ def expense(number, *files, total=1000):
 
 
 def main():
-    outside = Outside(("0.0.0.0", 0), Handler)
+    outside = http.server.ThreadingHTTPServer(("0.0.0.0", 0), Handler)
     threading.Thread(target=outside.serve_forever, daemon=True).start()
     name = "ose-payment-reader-" + uuid.uuid4().hex[:8]
     with tempfile.TemporaryDirectory(prefix=name) as work:
@@ -509,7 +505,10 @@ def story(world, tick, send, base):
     reader.main()
     check("without Slack the server stops asking, and the expense waits", len(rounds) == 2 and len(world.checked) == 5, rounds)
     world.slack_works = True
-    world.checked.append({"check_id": "exp_4.newer", "expense_id": "exp_4", "verdict": "ok", "slack_thread_ts": "2.1", "slack_channel_id": "C0PAY",
+    # The message that reads exp_4 as it is now was the second one, after an edit.
+    second_id = next(r["check_id"] for r in world.checked if r["expense_id"] == "exp_4")
+    next(r for r in world.checked if r["expense_id"] == "exp_4")["check_id"] = "exp_4.before"
+    world.checked.append({"check_id": second_id, "expense_id": "exp_4", "verdict": "ok", "slack_thread_ts": "2.1", "slack_channel_id": "C0PAY",
                           "checked_at": "2026-12-29T06:20:00+01:00", "decision": "paid"})
     for row in world.checked[:5]:
         row["checked_at"] = "2026-12-28T10:10:00+01:00"
