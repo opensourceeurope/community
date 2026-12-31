@@ -2281,8 +2281,7 @@
           },
           "approved": 95,
           "left": {
-            "before": 89,
-            "before_payable": 10,
+            "before": 79,
             "paid": 1,
             "other": 0
           },
@@ -2310,8 +2309,7 @@
           },
           "approved": 95,
           "left": {
-            "before": 89,
-            "before_payable": 10,
+            "before": 79,
             "paid": 1,
             "other": 0
           },

@@ -207,6 +207,14 @@ check('an expense on hold or without a tax form is reported and says so', unpaid
 check('one that cannot be paid for another reason is reported too', unpaid()[0].notes.length === 1 && shape(answer(node()))[0].notes.length === 0);
 const signed = (query) => shape(answer(node({ type: 'INVOICE', invoiceFile: { url: 'https://opencollective.com/api/files/abc?' + query } })))[0].check_id;
 check('a new signature on the same file is no new version', signed('a=1') === signed('a=2'));
+const base = idOf();
+const skipped = { check_id: base, expense_id: 'exp_7', verdict: 'skipped', decision: null };
+const poorAnswer = { data: { expenses: { totalCount: 1, nodes: [node()] }, ready: { totalCount: 0, nodes: [] } } };
+const older = shape(answer(node()), [skipped])[0].check_id;
+check('one approved before the start gets an id of its own once it can be paid', older !== base && older.startsWith(base + '.'), older);
+check('and keeps that id once it has a message, so it is posted once', shape(answer(node()), [skipped, { ...skipped, check_id: older, verdict: 'ok' }])[0].check_id === older);
+check('while it cannot be paid it stays left out', shape(poorAnswer, [skipped])[0].check_id === base);
+check('one that is edited is no longer the one left out', shape(answer(node({ attachedFiles: [{ url: stored('f9') }] })), [skipped])[0].check_id === idOf({ attachedFiles: [{ url: stored('f9') }] }));
 check('only an empty table makes the first run', shape(answer(node()))[0].first === true && shape(answer(node()), [{ expense_id: 'exp_8', decision: null }])[0].first === false);
 check('a paid check does not count as a return', shape(answer(node()), [{ expense_id: 'exp_7', decision: 'paid' }])[0].check_id === shape(answer(node()))[0].check_id);
 check('one that is not approved is left out', unpaid({ status: 'PENDING' }).every((e) => !e.check_id));

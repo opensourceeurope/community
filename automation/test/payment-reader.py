@@ -301,7 +301,7 @@ def main():
                 world.calls.clear()
                 return send("/webhook/tick?now=" + when.replace("+", "%2B"))
 
-            world.expenses = [expense(100, "a"), expense(101, "a")]
+            world.expenses, world.unpayable = [expense(100, "a"), expense(101, "a")], {"exp_100", "exp_101"}
             for _ in range(60):  # Saturday: it only notes down what is approved, and answers once published
                 if tick("2026-12-26T07:00:00+01:00")[0] == 200:
                     break
@@ -337,10 +337,14 @@ def unpacked(server):
 def story(world, tick, send, base):
     print("== no server is started without a reason")
     check("nothing starts for what was approved before the check was switched on", not world.servers and sorted(r.get("expense_id", "") for r in world.before) == ["", "exp_100", "exp_101"], world.before)
-    check("which is said once", len(world.lists) == 1 and "not checked here*: 2" in world.lists[0], world.lists)
+    check("which is said once", len(world.lists) == 1 and "Already approved: *2*, of which *0* can be paid now" in world.lists[0], world.lists)
     tick("2026-12-26T07:10:00+01:00")
     check("nothing starts on a Saturday", not world.servers and not any("graphql" in p for _, p in world.calls), world.calls)
     world.expenses = [expense(9, "a")]
+    for day in ("2026-12-26", "2026-12-27"):
+        for hour in ("06:00", "07:20", "09:50", "10:00", "10:10"):
+            tick("%sT%s:00+01:00" % (day, hour))
+    check("a waiting payment starts and posts nothing on a Saturday or a Sunday", not world.servers and not world.posts and not world.checked and len(world.lists) == 1, world.lists)
     tick("2026-12-24T14:00:00+01:00")
     check("switched on in the afternoon, it reports nothing as not read", not world.checked and not world.servers, world.checked)
     world.expenses = []
@@ -504,31 +508,51 @@ def story(world, tick, send, base):
     tick("2026-12-29T07:10:00+01:00")
     tick("2026-12-29T07:20:00+01:00")
     check("a disk that could not be named is deleted too", len(unnamed) == 1 and not world.disks, (unnamed, world.disks))
-    # Two from before the start, one of them payable, and two others that cannot be paid yet.
+    # Two from before the start, one of them payable by now, and two others that cannot be paid yet.
     world.expenses += [expense(100, "a"), expense(101, "a")]
     world.unpayable = {"exp_100", "exp_6", "exp_2"}
     tick("2026-12-29T07:30:00+01:00")
     said = world.lists[2] if len(world.lists) == 3 else ""
-    check("the list is tried again, without what was paid or whose newest message was marked as paid", "*1 new*" in said and "*3 still waiting*" in said
+    check("the list is tried again, without what was paid or whose newest message was marked as paid", "*2 new*" in said and "*3 still waiting*" in said
           and said.count("|Open the message>") == 3 and not re.search(r"Expense (3|4|100)\b", said), world.lists[2:])
     check("it accounts for what it leaves out", "*1* marked as paid here, but still approved" in said
           and "*Cannot be paid yet: 3* of 7" in said and "status=APPROVED|" in said
-          and "*Not listed above: 3* of 7" in said and "*2* approved before" in said and "*1 of them can be paid now*" in said, said)
+          and "*Not listed above: 2* of 7" in said and "*1* approved before" in said and "gets a message here once it can be paid" in said, said)
     reply = world.threads[0] if len(world.threads) == 1 else {}
     lines = "\n".join(b["text"]["text"] for b in (json.loads(reply["blocks"])["blocks"] if isinstance(reply.get("blocks"), str) else reply.get("blocks", [])))
     check("a reply under the list names who cannot pay", str(reply.get("thread_ts")) == "9.3" and "3 expenses of 1 Collectives" in lines
           and "`Sample`" in lines and "has 0.05 EUR" in lines and "too little money" in lines, world.threads)
-    # The next mornings have nothing new, so no server starts and each run reaches the list.
+    # No server starts any more today: both starts are used. The next morning has nothing new.
     known = {r["expense_id"] for r in world.checked + world.before if r.get("expense_id")}
     world.expenses = [e for e in world.expenses if e["id"] in known]
     for hour in ("09:00", "09:10", "09:20"):
         tick("2026-12-29T%s:00+01:00" % hour)
     check("the same day has one list and one reply", len(world.lists) == 3 and len(world.threads) == 1, (world.lists[3:], world.threads[1:]))
+    world.unpayable.discard("exp_100")  # payable only after the last server of the morning
+    for minute in ("00", "10", "20"):
+        tick("2026-12-29T10:%s:00+01:00" % minute)
+    world.unpayable.add("exp_100")
+    older = [r for r in world.checked if r["expense_id"] in ("exp_100", "exp_101")]
+    check("one approved before the start gets one message once it can be paid", [r["expense_id"] for r in older] == ["exp_101"]  # and exp_100 waits
+          and older[0]["check_id"].endswith(".payable") and older[0]["slack_thread_ts"], older)
     noticed, world.threads_work = len(world.alerts), False
     for minute in ("10", "20", "30"):
         tick("2026-12-30T07:%s:00+01:00" % minute)
     check("a refused reply raises one alert, and the list is not posted twice", len(world.lists) == 4 and len(world.threads) == 1
           and len(world.alerts) == noticed + 1 and not world.servers, (world.lists[3:], len(world.threads), world.alerts[noticed:], list(world.servers)))
+    world.threads_work = True
+    world.unpayable.discard("exp_100")
+    tick("2026-12-31T07:00:00+01:00")
+    server = next(iter(world.servers.values()), None)
+    check("one from before the start that can be paid now starts a server", server is not None)
+    if server:
+        settings, _ = unpacked(server)
+        os.environ.update(SERVER_ID=server["id"], TOKEN=settings["TOKEN"])
+        sys.argv = ["read-documents"]
+        reader.main()
+        reader.main()
+        got = [r for r in world.checked if r["expense_id"] == "exp_100"]
+        check("its document is read, and it gets one message", [r["verdict"] for r in got] == ["ok"] and got[0]["check_id"].endswith(".payable"), got)
 
 
 def leftovers(home):

@@ -383,25 +383,25 @@ and it passes the message through the same `redactAddresses` helper. See
 `ose_payment_checks` holds one row for each payment check posted to Slack, and one for each
 expense that was approved before the check was switched on, plus the marker row
 `switched-on`. Do not empty the table: the next
-run would take everything approved by then as such an expense, and check none of it. It
-keeps an expense from being checked twice, and it records what a person decided.
+run would take everything approved by then as such an expense, and check it only once it
+can be paid. It keeps an expense from being checked twice, and it records what a person decided.
 Compare `verdict` with `decision` to see how often the check is right.
 
 An expense gets a new `check_id` when its amounts, dates, or documents change, or
-when it comes back after Request changes in Slack. One sent back on Open Collective itself
-and approved again unchanged keeps its `check_id`, so it is not checked again. It is then checked again and gets a
-second row. apply 6 refuses a decision on the older one.
+when it comes back after Request changes in Slack. It is then checked again and gets a
+second row. apply 6 refuses a decision on the older one. One sent back on Open Collective
+itself and approved again unchanged keeps its `check_id`, so it is not checked again.
 
 The following table lists the columns of `ose_payment_checks`:
 
 | Column | Type | Written by | Notes |
 |---|---|---|---|
-| `check_id` | String | payments 4, payments 1 | The expense's id and a fingerprint of its amounts, dates, and documents, then how often changes were requested, if ever. Primary key. The Slack buttons carry it and nothing else. |
+| `check_id` | String | payments 4, payments 1 | The expense's id and a fingerprint of its amounts, dates, and documents, then how often changes were requested, if ever, and `payable` for an expense noted down as `skipped` that can be paid now. Primary key. The Slack buttons carry it and nothing else. |
 | `expense_id` | String | payments 4, payments 1 | The expense's id in Open Collective's API. |
 | `url` | String | payments 4, payments 1 | The expense's page on Open Collective. |
 | `collective_name` | String | payments 4, payments 1 | Display name of the Collective that pays. |
 | `description` | String | payments 4 | The expense's title, as the submitter wrote it. |
-| `verdict` | String | payments 4, payments 1 | `ok`, `check`, or `not_checked`. `skipped` for an expense that was already approved when the check was switched on. It has no message, and `description`, `findings`, `draft`, and the columns about a message are empty. The row `switched-on` only marks that the check started. |
+| `verdict` | String | payments 4, payments 1 | `ok`, `check`, or `not_checked`. `skipped` for an expense that was already approved when the check was switched on. Once it can be paid, it is checked and gets a second row. The `skipped` row has no message, and `description`, `findings`, `draft`, and the columns about a message are empty. The row `switched-on` only marks that the check started. |
 | `sanctions_check` | String | payments 4 | What the sanctions screen of the payee found: `clear`, `possible_match`, or `failed` when it gave no result. Empty for `skipped` rows and for checks made before the screen existed. The row holds no name and no listed entry. |
 | `findings` | String (JSON) | payments 4 | What the check found, as an array of sentences. They name amounts, dates, currencies, and missing parts, never a seller, an address, or a tax number. |
 | `draft` | String | payments 4 | The text Request changes starts from. Empty when there is nothing to ask for. |
