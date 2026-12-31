@@ -396,7 +396,7 @@ The following table lists the columns of `ose_payment_checks`:
 
 | Column | Type | Written by | Notes |
 |---|---|---|---|
-| `check_id` | String | payments 4, payments 1 | The expense's id and a fingerprint of its amounts, dates, and documents, then how often changes were requested, if ever, and `payable` for an expense noted down as `skipped` that can be paid now. Primary key. The Slack buttons carry it and nothing else. |
+| `check_id` | String | payments 4, payments 1 | The expense's id and a fingerprint of its amounts, dates, and documents, then how often changes were requested, if ever, and `payable` for an expense that also has a `skipped` row. Primary key. The Slack buttons carry it and nothing else. |
 | `expense_id` | String | payments 4, payments 1 | The expense's id in Open Collective's API. |
 | `url` | String | payments 4, payments 1 | The expense's page on Open Collective. |
 | `collective_name` | String | payments 4, payments 1 | Display name of the Collective that pays. |

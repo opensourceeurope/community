@@ -213,8 +213,15 @@ const poorAnswer = { data: { expenses: { totalCount: 1, nodes: [node()] }, ready
 const older = shape(answer(node()), [skipped])[0].check_id;
 check('one approved before the start gets an id of its own once it can be paid', older !== base && older.startsWith(base + '.'), older);
 check('and keeps that id once it has a message, so it is posted once', shape(answer(node()), [skipped, { ...skipped, check_id: older, verdict: 'ok' }])[0].check_id === older);
-check('while it cannot be paid it stays left out', shape(poorAnswer, [skipped])[0].check_id === base);
-check('one that is edited is no longer the one left out', shape(answer(node({ attachedFiles: [{ url: stored('f9') }] })), [skipped])[0].check_id === idOf({ attachedFiles: [{ url: stored('f9') }] }));
+const edited = { attachedFiles: [{ url: stored('f9') }] };
+const poorEdited = { data: { expenses: { totalCount: 1, nodes: [node(edited)] }, ready: { totalCount: 0, nodes: [] } } };
+const told = { ...skipped, check_id: older, verdict: 'ok' };
+check('while it cannot be paid it stays silent, edited or not', shape(poorAnswer, [skipped]).length === 0 && shape(poorEdited, [skipped]).length === 0);
+check('an edited one gets its message once it can be paid', shape(answer(node(edited)), [skipped])[0].check_id === idOf(edited) + '.payable');
+check('money that comes and goes changes no id once it has a message', shape(poorAnswer, [skipped, told])[0].check_id === older);
+check('an edit after its message is checked again, payable or not', shape(poorEdited, [skipped, told])[0].check_id === idOf(edited) + '.payable');
+check('one that already has a message under a plain id keeps it', shape(answer(node(edited)), [skipped, { ...told, check_id: idOf(edited) }])[0].check_id === idOf(edited));
+check('one that comes back after a request for changes gets one new id', shape(answer(node()), [skipped, { ...told, decision: 'changes_requested' }])[0].check_id === base + '.1.payable');
 check('only an empty table makes the first run', shape(answer(node()))[0].first === true && shape(answer(node()), [{ expense_id: 'exp_8', decision: null }])[0].first === false);
 check('a paid check does not count as a return', shape(answer(node()), [{ expense_id: 'exp_7', decision: 'paid' }])[0].check_id === shape(answer(node()))[0].check_id);
 check('one that is not approved is left out', unpaid({ status: 'PENDING' }).every((e) => !e.check_id));

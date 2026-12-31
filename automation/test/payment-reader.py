@@ -206,6 +206,8 @@ def workflows(outside):
                          ("https://api.opensanctions.org", outside + "/os"),
                          ("$now.setZone('Europe/Berlin')",
                           "DateTime.fromISO($('Every ten minutes').first().json.query.now, { zone: 'Europe/Berlin' })")):
+            if name == "payments-readings.json" and old.startswith("$now"):
+                new = "DateTime.fromISO($('GPU server calls').first().json.headers['x-test-now'] || '2026-12-28T07:00:00', { zone: 'Europe/Berlin' })"
             text = text.replace(old, new)
         flow = json.loads(text)
         flow.update(id=ids[name])
@@ -302,10 +304,12 @@ def main():
                 return send("/webhook/tick?now=" + when.replace("+", "%2B"))
 
             world.expenses, world.unpayable = [expense(100, "a"), expense(101, "a")], {"exp_100", "exp_101"}
-            for _ in range(60):  # Saturday: it only notes down what is approved, and answers once published
+            for _ in range(60):  # Saturday: it answers once published, and says nothing
                 if tick("2026-12-26T07:00:00+01:00")[0] == 200:
                     break
                 time.sleep(1)
+            check("switched on at a weekend, it waits for Monday to say so", not world.lists and not world.before, world.lists)
+            tick("2026-12-25T05:00:00+01:00")  # Friday: it only notes down what is approved
             story(world, tick, send, base)
             time.sleep(150)  # as in production, unsaved runs go every minute
             docker("stop", "-t", "20", name)
@@ -553,6 +557,12 @@ def story(world, tick, send, base):
         reader.main()
         got = [r for r in world.checked if r["expense_id"] == "exp_100"]
         check("its document is read, and it gets one message", [r["verdict"] for r in got] == ["ok"] and got[0]["check_id"].endswith(".payable"), got)
+        world.expenses.append(expense(200, "w"))
+        posts, lists = len(world.posts), len(world.lists)
+        world.calls.clear()
+        status, text = send(url, {"token": settings["TOKEN"]}, {"X-Payment-Reader": server["id"], "X-Forwarded-For": SERVER_IP, "X-Test-Now": "2027-01-02T07:00:00"})
+        check("a server that outlives its Friday reads and posts nothing, and is deleted", status == 200 and json.loads(text) == {"documents": []}
+              and not world.servers and (len(world.posts), len(world.lists)) == (posts, lists) and not any("/oc" in p for _, p in world.calls), (status, text))
 
 
 def leftovers(home):
