@@ -2267,7 +2267,7 @@
     "feeds": {
       "Sort the approved expenses": [
         {
-          "fresh": 3,
+          "fresh": 13,
           "waiting": 2,
           "any": true,
           "channel": "C0PAYMENTS",
@@ -2281,8 +2281,7 @@
           },
           "approved": 95,
           "left": {
-            "before": 89,
-            "before_payable": 10,
+            "before": 79,
             "paid": 1,
             "other": 0
           },
@@ -2296,7 +2295,7 @@
           "why": "money"
         },
         {
-          "fresh": 3,
+          "fresh": 13,
           "waiting": 2,
           "any": true,
           "channel": "C0PAYMENTS",
@@ -2310,8 +2309,7 @@
           },
           "approved": 95,
           "left": {
-            "before": 89,
-            "before_payable": 10,
+            "before": 79,
             "paid": 1,
             "other": 0
           },

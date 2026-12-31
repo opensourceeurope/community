@@ -9,7 +9,9 @@ model is made up.
 
     python3 automation/test/payment-reader.py
 
-Needs docker. Prints one line per case and exits non-zero if any case failed.
+Needs docker. Prints one line per case and exits non-zero if any case failed. Docker Desktop on
+a Mac loses a few requests from a container to the Mac, so a case that fails there with "timeout
+of 30000ms" in the log says nothing: run it again. CI runs on Linux, without that detour.
 """
 import base64
 import http.server
@@ -206,6 +208,8 @@ def workflows(outside):
                          ("https://api.opensanctions.org", outside + "/os"),
                          ("$now.setZone('Europe/Berlin')",
                           "DateTime.fromISO($('Every ten minutes').first().json.query.now, { zone: 'Europe/Berlin' })")):
+            if name == "payments-readings.json" and old.startswith("$now"):
+                new = "DateTime.fromISO($('GPU server calls').first().json.headers['x-test-now'] || '2026-12-28T07:00:00', { zone: 'Europe/Berlin' })"
             text = text.replace(old, new)
         flow = json.loads(text)
         flow.update(id=ids[name])
@@ -301,11 +305,13 @@ def main():
                 world.calls.clear()
                 return send("/webhook/tick?now=" + when.replace("+", "%2B"))
 
-            world.expenses = [expense(100, "a"), expense(101, "a")]
-            for _ in range(60):  # Saturday: it only notes down what is approved, and answers once published
+            world.expenses, world.unpayable = [expense(100, "a"), expense(101, "a")], {"exp_100", "exp_101"}
+            for _ in range(60):  # Saturday: it answers once published, and says nothing
                 if tick("2026-12-26T07:00:00+01:00")[0] == 200:
                     break
                 time.sleep(1)
+            check("switched on at a weekend, it waits for Monday to say so", not world.lists and not world.before, world.lists)
+            tick("2026-12-25T05:00:00+01:00")  # Friday: it only notes down what is approved
             story(world, tick, send, base)
             time.sleep(150)  # as in production, unsaved runs go every minute
             docker("stop", "-t", "20", name)
@@ -337,10 +343,14 @@ def unpacked(server):
 def story(world, tick, send, base):
     print("== no server is started without a reason")
     check("nothing starts for what was approved before the check was switched on", not world.servers and sorted(r.get("expense_id", "") for r in world.before) == ["", "exp_100", "exp_101"], world.before)
-    check("which is said once", len(world.lists) == 1 and "not checked here*: 2" in world.lists[0], world.lists)
+    check("which is said once", len(world.lists) == 1 and "Already approved: *2*, of which *0* can be paid now" in world.lists[0], world.lists)
     tick("2026-12-26T07:10:00+01:00")
     check("nothing starts on a Saturday", not world.servers and not any("graphql" in p for _, p in world.calls), world.calls)
     world.expenses = [expense(9, "a")]
+    for day in ("2026-12-26", "2026-12-27"):
+        for hour in ("06:00", "07:20", "09:50", "10:00", "10:10"):
+            tick("%sT%s:00+01:00" % (day, hour))
+    check("a waiting payment starts and posts nothing on a Saturday or a Sunday", not world.servers and not world.posts and not world.checked and len(world.lists) == 1, world.lists)
     tick("2026-12-24T14:00:00+01:00")
     check("switched on in the afternoon, it reports nothing as not read", not world.checked and not world.servers, world.checked)
     world.expenses = []
@@ -353,7 +363,7 @@ def story(world, tick, send, base):
     world.stock = "shortage"
     tick("2026-12-28T06:10:00+01:00")
     check("no stock creates nothing", not world.servers, world.calls)
-    check("the list of the day comes in the morning", len(world.lists) == 2 and "*4 new*" in world.lists[1] and "nothing else is waiting" in world.lists[1], world.lists)
+    check("the list of the day comes in the morning", len(world.lists) == 2 and "*4 to check*" in world.lists[1] and "nothing else is waiting" in world.lists[1], world.lists)
     world.stock, world.price = "available", 26000000
     tick("2026-12-28T06:11:00+01:00")
     check("a GPU above the agreed price creates nothing", not world.servers, world.calls)
@@ -495,7 +505,10 @@ def story(world, tick, send, base):
     reader.main()
     check("without Slack the server stops asking, and the expense waits", len(rounds) == 2 and len(world.checked) == 5, rounds)
     world.slack_works = True
-    world.checked.append({"check_id": "exp_4.newer", "expense_id": "exp_4", "verdict": "ok", "slack_thread_ts": "2.1", "slack_channel_id": "C0PAY",
+    # The message that reads exp_4 as it is now was the second one, after an edit.
+    second_id = next(r["check_id"] for r in world.checked if r["expense_id"] == "exp_4")
+    next(r for r in world.checked if r["expense_id"] == "exp_4")["check_id"] = "exp_4.before"
+    world.checked.append({"check_id": second_id, "expense_id": "exp_4", "verdict": "ok", "slack_thread_ts": "2.1", "slack_channel_id": "C0PAY",
                           "checked_at": "2026-12-29T06:20:00+01:00", "decision": "paid"})
     for row in world.checked[:5]:
         row["checked_at"] = "2026-12-28T10:10:00+01:00"
@@ -504,31 +517,71 @@ def story(world, tick, send, base):
     tick("2026-12-29T07:10:00+01:00")
     tick("2026-12-29T07:20:00+01:00")
     check("a disk that could not be named is deleted too", len(unnamed) == 1 and not world.disks, (unnamed, world.disks))
-    # Two from before the start, one of them payable, and two others that cannot be paid yet.
+    # Two from before the start, one of them payable by now, and two others that cannot be paid yet.
     world.expenses += [expense(100, "a"), expense(101, "a")]
     world.unpayable = {"exp_100", "exp_6", "exp_2"}
     tick("2026-12-29T07:30:00+01:00")
     said = world.lists[2] if len(world.lists) == 3 else ""
-    check("the list is tried again, without what was paid or whose newest message was marked as paid", "*1 new*" in said and "*3 still waiting*" in said
+    check("the list is tried again, without what was paid or whose newest message was marked as paid", "*2 to check*" in said and "*3 still waiting*" in said
           and said.count("|Open the message>") == 3 and not re.search(r"Expense (3|4|100)\b", said), world.lists[2:])
     check("it accounts for what it leaves out", "*1* marked as paid here, but still approved" in said
           and "*Cannot be paid yet: 3* of 7" in said and "status=APPROVED|" in said
-          and "*Not listed above: 3* of 7" in said and "*2* approved before" in said and "*1 of them can be paid now*" in said, said)
+          and "*Not listed above: 2* of 7" in said and "*1* approved before" in said and "gets a message here once it can be paid" in said, said)
     reply = world.threads[0] if len(world.threads) == 1 else {}
     lines = "\n".join(b["text"]["text"] for b in (json.loads(reply["blocks"])["blocks"] if isinstance(reply.get("blocks"), str) else reply.get("blocks", [])))
     check("a reply under the list names who cannot pay", str(reply.get("thread_ts")) == "9.3" and "3 expenses of 1 Collectives" in lines
           and "`Sample`" in lines and "has 0.05 EUR" in lines and "too little money" in lines, world.threads)
-    # The next mornings have nothing new, so no server starts and each run reaches the list.
+    # No server starts any more today: both starts are used. The next morning has nothing new.
     known = {r["expense_id"] for r in world.checked + world.before if r.get("expense_id")}
     world.expenses = [e for e in world.expenses if e["id"] in known]
     for hour in ("09:00", "09:10", "09:20"):
         tick("2026-12-29T%s:00+01:00" % hour)
     check("the same day has one list and one reply", len(world.lists) == 3 and len(world.threads) == 1, (world.lists[3:], world.threads[1:]))
+    world.unpayable.discard("exp_100")  # payable only after the last server of the morning
+    for minute in ("00", "10", "20"):
+        tick("2026-12-29T10:%s:00+01:00" % minute)
+    world.unpayable.add("exp_100")
+    older = [r for r in world.checked if r["expense_id"] in ("exp_100", "exp_101")]
+    check("one approved before the start gets one message once it can be paid", [r["expense_id"] for r in older] == ["exp_101"]  # and exp_100 waits
+          and older[0]["check_id"].endswith(".payable") and older[0]["slack_thread_ts"], older)
     noticed, world.threads_work = len(world.alerts), False
     for minute in ("10", "20", "30"):
         tick("2026-12-30T07:%s:00+01:00" % minute)
     check("a refused reply raises one alert, and the list is not posted twice", len(world.lists) == 4 and len(world.threads) == 1
           and len(world.alerts) == noticed + 1 and not world.servers, (world.lists[3:], len(world.threads), world.alerts[noticed:], list(world.servers)))
+    world.threads_work = True
+    world.unpayable.discard("exp_100")
+    tick("2026-12-31T07:00:00+01:00")
+    server = next(iter(world.servers.values()), None)
+    check("one from before the start that can be paid now starts a server", server is not None)
+    if server:
+        settings, _ = unpacked(server)
+        os.environ.update(SERVER_ID=server["id"], TOKEN=settings["TOKEN"])
+        sys.argv = ["read-documents"]
+        reader.main()
+        reader.main()
+        got = [r for r in world.checked if r["expense_id"] == "exp_100"]
+        check("its document is read, and it gets one message", [r["verdict"] for r in got] == ["ok"] and got[0]["check_id"].endswith(".payable"), got)
+        world.expenses.append(expense(200))
+        posts, lists = len(world.posts), len(world.lists)
+        world.calls.clear()
+        status, text = send(url, {"token": settings["TOKEN"], "readings": {"w": {"status": "read"}}}, {"X-Payment-Reader": server["id"], "X-Forwarded-For": SERVER_IP, "X-Test-Now": "2027-01-02T07:00:00"})
+        check("a server that outlives its Friday reads and posts nothing, and is deleted", status == 200 and json.loads(text) == {"documents": []}
+              and not world.servers and (len(world.posts), len(world.lists)) == (posts, lists) and not any("/oc" in p for _, p in world.calls), (status, text))
+        # Monday: no GPU is free, and then the price cannot be read. An older one still gets its message.
+        world.expenses = [expense(200, "w"), expense(201, "v")]
+        world.before += [{"check_id": "exp_201.old", "expense_id": "exp_201"}]
+        world.stock = "shortage"
+        for minute in ("20", "30"):
+            tick("2027-01-04T07:%s:00+01:00" % minute)
+        world.stock, world.price = "available", 0
+        world.expenses.append(expense(202, "u"))
+        world.before += [{"check_id": "exp_202.old", "expense_id": "exp_202"}]
+        failed = tick("2027-01-04T07:40:00+01:00")[0]
+        tick("2027-01-04T10:00:00+01:00")
+        tick("2027-01-04T10:10:00+01:00")
+        got = sorted((r["expense_id"], r["verdict"]) for r in world.checked if r["expense_id"] in ("exp_200", "exp_201", "exp_202"))
+        check("a morning without a server still gives every payment one message", failed == 500 and got == [(e, "not_checked") for e in ("exp_200", "exp_201", "exp_202")], (failed, got))
 
 
 def leftovers(home):
